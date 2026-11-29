@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boundCamera, mapTransform, mapPoint, zoomMap, pickMapElement, touchFrame, mapElementLabel } from '../src/utils/mapViewport.js';
+import { boundCamera, mapTransform, mapPoint, zoomMap, pickMapElement, touchFrame, mapElementLabel,
+  mapResizeHandles, pickMapResizeHandle } from '../src/utils/mapViewport.js';
 
 const document = { width: 200, height: 100, elements: [] };
 const viewport = { width: 320, height: 320 };
@@ -69,4 +70,26 @@ test('toques simples, pellizco y etiquetas sin figuras ficticias', () => {
   assert.equal(mapElementLabel({ kind: 'double_door', label: '' }), 'Puerta doble');
   assert.equal(mapElementLabel({ kind: 'rectangle', label: 'Repisa de entrada' }), 'Repisa de entrada');
   assert.equal(pickMapElement(document, viewport, fit, { x: 160, y: 160 }), null);
+});
+
+test('controles de esquina siguen giro y zoom, tienen margen táctil y dejan libre el centro', () => {
+  for (const rotation of [0, 30, 45, 90, 270]) {
+    for (const zoom of [1, 2, 4]) {
+      for (const size of [2, 20]) {
+        const element = { id: 'selected', x: 50 - size / 2, y: 50 - size / 2,
+          width: size, height: size, rotation };
+        const doc = { width: 100, height: 100, elements: [element] };
+        const camera = { zoom, x: 0, y: 0 };
+        const handles = mapResizeHandles(doc, viewport, camera, element.id);
+        assert.equal(handles.length, 4);
+        assert.equal(pickMapResizeHandle(doc, viewport, camera, element.id, { x: 160, y: 160 }), null);
+        for (const handle of handles) {
+          assert.equal(pickMapResizeHandle(doc, viewport, camera, element.id, handle), handle.id);
+          assert.equal(pickMapResizeHandle(doc, viewport, camera, element.id,
+            { x: handle.x + 8, y: handle.y }), handle.id);
+        }
+      }
+    }
+  }
+  assert.deepEqual(mapResizeHandles(document, viewport, fit, 'missing'), []);
 });

@@ -1,3 +1,5 @@
+import { MAP_RESIZE_CORNERS } from './mapEditor.js';
+
 // Cámara del visor en píxeles de pantalla. Nunca modifica la geometría guardada.
 export const MAX_MAP_ZOOM = 8;
 export const MAP_PADDING = 16;
@@ -57,6 +59,33 @@ export function pickMapElement(document, viewport, camera, point) {
         && Math.abs(y) <= Math.max(element.height / 2, 22 / scale)) return element.id;
   }
   return null;
+}
+
+export function mapResizeHandles(document, viewport, camera, selectedId) {
+  const element = document.elements.find(item => item.id === selectedId);
+  if (!element) return [];
+  const { scale, left, top } = mapTransform(document, viewport, camera);
+  const cx = left + (element.x + element.width / 2) * scale;
+  const cy = top + (element.y + element.height / 2) * scale;
+  const angle = (element.rotation || 0) * Math.PI / 180;
+  const w = element.width * scale / 2, h = element.height * scale / 2;
+  return MAP_RESIZE_CORNERS.map(({ id, sx, sy }) => {
+    const rotate = (x, y) => ({ x: cx + x * Math.cos(angle) - y * Math.sin(angle),
+      y: cy + x * Math.sin(angle) + y * Math.cos(angle) });
+    const corner = rotate(sx * w, sy * h);
+    // Separar los controles de figuras pequeñas deja libre el centro para
+    // moverlas. Los trazos unen cada control con su esquina real.
+    const handle = rotate(sx * Math.max(32, w), sy * Math.max(32, h));
+    return { id, corner, x: clamp(handle.x, 12, viewport.width - 12),
+      y: clamp(handle.y, 12, viewport.height - 12) };
+  });
+}
+
+export function pickMapResizeHandle(document, viewport, camera, selectedId, point) {
+  const handles = mapResizeHandles(document, viewport, camera, selectedId)
+    .map(handle => ({ ...handle, distance: Math.hypot(point.x - handle.x, point.y - handle.y) }))
+    .sort((a, b) => a.distance - b.distance);
+  return handles[0]?.distance <= 22 ? handles[0].id : null;
 }
 
 export function touchFrame(touches) {

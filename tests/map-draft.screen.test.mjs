@@ -112,6 +112,8 @@ function find(tree, type, predicate) {
 }
 const button = (tree, label) => find(tree, ui.Primary, props => props.children === label);
 const field = (tree, label) => find(tree, ui.FieldCard, props => props.label === label);
+const preview = tree => find(tree, Preview, () => true);
+const add = (screen, type = 'rectangle', point) => preview(screen.render()).onAddElement(type, point);
 const html = tree => renderToStaticMarkup(tree);
 
 test('carga, guarda una vez ante doble toque y recupera versión confirmada', async () => {
@@ -229,7 +231,7 @@ test('agregar, mover, cambiar nombre y guardar conserva identidad y se recupera 
   };
   const screen = harness(service);
   screen.render(); await tick();
-  button(screen.render(), 'Agregar rectángulo').onPress();
+  add(screen);
   const first = find(screen.render(), Preview, () => true).document.elements[0];
   assert.match(first.id, /^[\da-f-]{36}$/i);
   assert.equal(find(screen.render(), Preview, () => true).selectedElementId, first.id);
@@ -253,7 +255,7 @@ test('figuras inválidas bloquean guardado sin perderlas y quitar exige confirma
   let writes = 0;
   const screen = harness({ readDraft: async () => initial, saveDraft: async () => { writes++; } });
   screen.render(); await tick();
-  button(screen.render(), 'Agregar rectángulo').onPress();
+  add(screen);
   const id = find(screen.render(), Preview, () => true).document.elements[0].id;
   field(screen.render(), 'Ancho de la figura').onChangeText('900');
   assert.equal(find(screen.render(), Preview, () => true), null);
@@ -280,7 +282,7 @@ test('conflicto o fallo de red conserva todas las figuras locales y su aviso de 
       saveDraft: async () => { throw { status }; },
     });
     screen.render(); await tick();
-    button(screen.render(), 'Agregar rectángulo').onPress();
+    add(screen);
     const before = find(screen.render(), Preview, () => true).document;
     await button(screen.render(), 'Guardar borrador').onPress();
     assert.deepEqual(find(screen.render(), Preview, () => true).document, before);
@@ -289,4 +291,171 @@ test('conflicto o fallo de red conserva todas las figuras locales y su aviso de 
     assert.equal(screen.alerts.at(-1)[0], 'Cambios sin guardar');
     screen.unmount();
   }
+});
+
+test('paleta completa conserva figuras anteriores, duplica con identidad nueva y recupera todo al reabrir', async () => {
+  const legacy = editor.rectangleForMap({ width: 100, height: 100, elements: [] });
+  let stored = { ...initial, version: 3, document: { schema_version: 1, width: 100, height: 100, elements: [legacy] } };
+  const service = {
+    readDraft: async () => stored,
+    saveDraft: async ({ document, baseVersion }) => {
+      assert.equal(baseVersion, stored.version);
+      stored = { ...stored, version: stored.version + 1, document: structuredClone(document) };
+      return stored;
+    },
+  };
+  const screen = harness(service);
+  screen.render(); await tick();
+  for (const shape of editor.MAP_PALETTE) add(screen, shape.type);
+  const before = preview(screen.render()).document;
+  assert.deepEqual(before.elements[0], legacy);
+  assert.equal(before.elements.length, 10);
+  button(screen.render(), 'Duplicar figura').onPress();
+  const copy = preview(screen.render()).document.elements.at(-1);
+  assert.notEqual(copy.id, before.elements.at(-1).id);
+  assert.equal(new Set(preview(screen.render()).document.elements.map(item => item.id)).size, 11);
+  await button(screen.render(), 'Guardar borrador').onPress();
+  screen.unmount();
+  const reopened = harness(service);
+  reopened.render(); await tick();
+  assert.deepEqual(preview(reopened.render()).document, stored.document);
+  assert.deepEqual(stored.document.elements[0], legacy);
+  reopened.unmount();
+});
+
+test('deshacer/rehacer incluye tamaño, área, borrar y duplicar; un gesto ocupa un solo paso', async () => {
+  const screen = harness({ readDraft: async () => initial });
+  screen.render(); await tick();
+  add(screen, 'circle', { x: 25, y: 30 });
+  const original = preview(screen.render()).document;
+  const element = original.elements[0];
+  const view = preview(screen.render());
+  view.onGestureActive(true);
+  preview(screen.render()).onMoveElement(element.id, 30, 30);
+  preview(screen.render()).onMoveElement(element.id, 40, 40);
+  preview(screen.render()).onGestureActive(false);
+  button(screen.render(), 'Deshacer').onPress();
+  assert.deepEqual(preview(screen.render()).document, original);
+  button(screen.render(), 'Rehacer').onPress();
+  assert.equal(preview(screen.render()).document.elements[0].x, 40);
+  const moved = preview(screen.render()).document.elements[0];
+  preview(screen.render()).onGestureActive(true);
+  preview(screen.render()).onResizeElement(element.id, moved, 'se', 4, 4);
+  preview(screen.render()).onResizeElement(element.id, moved, 'se', 8, 8);
+  preview(screen.render()).onGestureActive(false);
+  assert.equal(preview(screen.render()).document.elements[0].width, moved.width * 1.4);
+  button(screen.render(), 'Deshacer').onPress();
+  assert.deepEqual(preview(screen.render()).document.elements[0], moved);
+  field(screen.render(), 'Ancho del área').onChangeText('120');
+  button(screen.render(), 'Deshacer').onPress();
+  assert.equal(field(screen.render(), 'Ancho del área').value, '100');
+  button(screen.render(), 'Duplicar figura').onPress();
+  assert.equal(button(screen.render(), 'Rehacer').disabled, true, 'editar descarta la rama futura');
+  button(screen.render(), 'Deshacer').onPress();
+  assert.equal(preview(screen.render()).document.elements.length, 1);
+  button(screen.render(), 'Quitar figura').onPress();
+  button(screen.render(), 'Confirmar eliminación').onPress();
+  assert.equal(preview(screen.render()).document.elements.length, 0);
+  button(screen.render(), 'Deshacer').onPress();
+  assert.deepEqual(preview(screen.render()).document.elements[0], moved);
+  screen.unmount();
+});
+
+test('revisión permite seleccionar y navegar pero impide cambios incluso mediante callbacks directos', async () => {
+  const screen = harness({ readDraft: async () => initial });
+  screen.render(); await tick();
+  add(screen);
+  const editView = preview(screen.render());
+  const before = editView.document;
+  button(screen.render(), 'Revisar distribución').onPress();
+  const view = preview(screen.render());
+  assert.equal(view.mode, 'review');
+  assert.equal(view.onAddElement, undefined);
+  assert.equal(view.onRotateElement, undefined);
+  assert.equal(field(screen.render(), 'Nombre de la figura'), null);
+  assert.equal(field(screen.render(), 'Ancho del área').editable, false);
+  view.onMoveElement(before.elements[0].id, 10, 10);
+  view.onResizeElement(before.elements[0].id, before.elements[0], 'se', 10, 10);
+  field(screen.render(), 'Ancho del área').onChangeText('300');
+  assert.deepEqual(preview(screen.render()).document, before);
+  button(screen.render(), 'Volver a dibujar').onPress();
+  assert.equal(typeof preview(screen.render()).onAddElement, 'function');
+  screen.unmount();
+});
+
+test('girar ventana, deshacer/rehacer y guardar recupera la orientación sin alterar otras figuras', async () => {
+  let stored = initial;
+  const service = {
+    readDraft: async () => stored,
+    saveDraft: async ({ document }) => {
+      stored = { ...stored, version: stored.version + 1, document: structuredClone(document) };
+      return stored;
+    },
+  };
+  const screen = harness(service);
+  screen.render(); await tick();
+  add(screen);
+  const first = preview(screen.render()).document.elements[0];
+  add(screen, 'window');
+  const window = preview(screen.render()).document.elements[1];
+  preview(screen.render()).onRotateElement(window.id, 90);
+  assert.deepEqual(preview(screen.render()).document.elements[1], { ...window, rotation: 90 });
+  assert.deepEqual(preview(screen.render()).document.elements[0], first);
+  button(screen.render(), 'Deshacer').onPress();
+  assert.equal(preview(screen.render()).document.elements[1].rotation, 0);
+  button(screen.render(), 'Rehacer').onPress();
+  assert.equal(preview(screen.render()).document.elements[1].rotation, 90);
+  await button(screen.render(), 'Guardar borrador').onPress();
+  screen.unmount();
+  const reopened = harness(service);
+  reopened.render(); await tick();
+  assert.equal(preview(reopened.render()).document.elements[1].rotation, 90);
+  reopened.unmount();
+});
+
+test('girar cerca del borde no pierde la figura ni oculta el mapa; permite mover y volver a girar', async () => {
+  const screen = harness({ readDraft: async () => initial });
+  screen.render(); await tick();
+  add(screen, 'window');
+  field(screen.render(), 'Posición vertical').onChangeText('0');
+  const original = preview(screen.render()).document.elements[0];
+  preview(screen.render()).onRotateElement(original.id, 90);
+  assert.deepEqual(preview(screen.render()).document.elements[0], original);
+  assert.match(html(screen.render()), /No hay espacio para girar/);
+  preview(screen.render()).onMoveElement(original.id, original.x, 30);
+  preview(screen.render()).onRotateElement(original.id, 90);
+  assert.equal(preview(screen.render()).document.elements[0].rotation, 90);
+  screen.unmount();
+});
+
+test('rectángulo girado llega a la orilla, se guarda y vuelve a abrir sin separación', async () => {
+  let stored = initial;
+  const service = {
+    readDraft: async () => stored,
+    saveDraft: async ({ document }) => {
+      stored = { ...stored, version: stored.version + 1, document: structuredClone(document) };
+      return stored;
+    },
+  };
+  const screen = harness(service);
+  screen.render(); await tick();
+  add(screen);
+  field(screen.render(), 'Ancho de la figura').onChangeText('30');
+  field(screen.render(), 'Largo de la figura').onChangeText('8');
+  const element = preview(screen.render()).document.elements[0];
+  preview(screen.render()).onRotateElement(element.id, 90);
+  preview(screen.render()).onMoveElement(element.id, -1000, element.y);
+  const edge = preview(screen.render()).document.elements[0];
+  assert.ok(edge.x < 0);
+  assert.ok(Math.abs(editor.elementBounds(edge).left) < 1e-7);
+  button(screen.render(), 'Deshacer').onPress();
+  assert.ok(editor.elementBounds(preview(screen.render()).document.elements[0]).left > 0);
+  button(screen.render(), 'Rehacer').onPress();
+  await button(screen.render(), 'Guardar borrador').onPress();
+  screen.unmount();
+  const reopened = harness(service);
+  reopened.render(); await tick();
+  assert.deepEqual(preview(reopened.render()).document.elements[0], edge);
+  assert.ok(Math.abs(editor.elementBounds(preview(reopened.render()).document.elements[0]).left) < 1e-7);
+  reopened.unmount();
 });

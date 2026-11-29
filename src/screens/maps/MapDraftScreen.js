@@ -8,7 +8,8 @@ import { areaFields, mapDraftError, resizeDraft } from '../../utils/mapDraft';
 import { canEditMap } from '../../utils/validation';
 import { colors as C } from '../../theme/colors';
 import MapViewport from '../../components/maps/MapViewport';
-import { editorDocument, MAX_MAP_ELEMENTS, moveMapElement, rectangleForMap } from '../../utils/mapEditor';
+import { changeEditor, duplicateMapElement, editorDocument, editorHistory, elementForMap,
+  MAX_MAP_ELEMENTS, moveMapElement, resizeMapCorner, rotateMapElement, travelEditor } from '../../utils/mapEditor';
 
 export default function MapDraftScreen({ go }) {
   const { user, accessToken } = useAuth();
@@ -22,20 +23,22 @@ export default function MapDraftScreen({ go }) {
 
 export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   const [saved, setSaved] = useState(null);
-  const [fields, setFields] = useState(null);
+  const [history, setHistory] = useState(() => editorHistory({ fields: null, elements: [] }));
+  const { fields, elements } = history.present;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [mapGestureActive, setMapGestureActive] = useState(false);
-  const [elements, setElements] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [mode, setMode] = useState('move');
   const [removeId, setRemoveId] = useState(null);
   const [canvasRevision, setCanvasRevision] = useState(0);
   const saving = useRef(false);
   const mounted = useRef(true);
+  const gestureGroup = useRef(null);
+  const nextGesture = useRef(0);
   const preview = useMemo(() => {
     if (!fields) return { document: null, error: '' };
     try { return { document: editorDocument(saved?.document, fields, elements), error: '' }; }
@@ -56,8 +59,9 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     let active = true;
     mapService.readDraft({ branchId, accessToken }).then(result => {
       if (!active) return;
-      setSaved(result); setFields(areaFields(result.document)); setError(''); setConflict(false);
-      setElements(result.document?.elements || []); setSelectedId(null); setRemoveId(null);
+      setSaved(result);
+      setHistory(editorHistory({ fields: areaFields(result.document), elements: result.document?.elements || [] }));
+      setError(''); setConflict(false); setSelectedId(null); setRemoveId(null);
     }).catch(failure => { if (active) setError(mapDraftError(failure)); });
     return () => { active = false; };
   }, [branchId, accessToken, attempt, saved]);
@@ -84,8 +88,9 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   function reload() {
     if (saving.current) return;
     const run = () => {
-      setSaved(null); setFields(null); setError(''); setMessage(''); setConflict(false);
-      setElements([]); setSelectedId(null); setRemoveId(null);
+      setSaved(null); setHistory(editorHistory({ fields: null, elements: [] }));
+      setError(''); setMessage(''); setConflict(false);
+      setSelectedId(null); setRemoveId(null);
       setAttempt(value => value + 1);
     };
     if (!dirty) return run();
@@ -104,8 +109,10 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     try {
       const result = await mapService.saveDraft({ branchId, accessToken, baseVersion: saved.version, document });
       if (!mounted.current) return;
-      setSaved(result); setFields(areaFields(result.document));
-      setElements(result.document.elements);
+      setSaved(result);
+      // Guardar no borra el historial local ni restaura una figura eliminada.
+      setHistory(previous => ({ ...previous, group: null,
+        present: { fields: areaFields(result.document), elements: result.document.elements } }));
       setMessage('Borrador guardado. Todavía no está publicado.');
     } catch (failure) {
       if (mounted.current) {
@@ -118,26 +125,71 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     }
   }
 
-  function addRectangle() {
-    if (saving.current || !preview.document) return;
+  function edit(transform) {
+    const group = gestureGroup.current;
+    setHistory(previous => changeEditor(previous, transform(previous.present), group));
+    setMessage(''); setError(''); setRemoveId(null);
+  }
+
+  function gestureActive(active) {
+    gestureGroup.current = active ? ++nextGesture.current : null;
+    setMapGestureActive(active);
+  }
+
+  function addElement(type, center = null) {
+    if (saving.current || !preview.document || mode === 'review') return;
     try {
-      const element = rectangleForMap(preview.document);
-      setElements(previous => previous.length < MAX_MAP_ELEMENTS ? [...previous, element] : previous);
-      setSelectedId(element.id); setCanvasRevision(value => value + 1);
+      const element = elementForMap(preview.document, type, center);
+      edit(previous => previous.elements.length < MAX_MAP_ELEMENTS
+        ? { ...previous, elements: [...previous.elements, element] } : previous);
+      setSelectedId(element.id);
+      if (!center) setCanvasRevision(value => value + 1);
       setMode('move'); setMessage(''); setError(''); setRemoveId(null);
     } catch (failure) { setError(failure.message); }
   }
 
   function changeElement(id, patch) {
-    if (saving.current) return;
-    setElements(previous => previous.map(element => element.id === id ? { ...element, ...patch } : element));
-    setMessage(''); setError('');
+    if (saving.current || mode === 'review') return;
+    edit(previous => ({ ...previous,
+      elements: previous.elements.map(element => element.id === id ? { ...element, ...patch } : element) }));
   }
 
   function moveElement(id, x, y) {
     if (saving.current || !preview.document) return;
     const element = preview.document.elements.find(item => item.id === id);
     if (element) changeElement(id, moveMapElement(preview.document, element, x, y));
+  }
+
+  function resizeElement(id, original, corner, dx, dy) {
+    if (saving.current || !preview.document) return;
+    changeElement(id, resizeMapCorner(preview.document, original, corner, dx, dy));
+  }
+
+  function rotateElement(id, degrees) {
+    if (saving.current || mapGestureActive || !preview.document || mode === 'review') return;
+    const element = preview.document.elements.find(item => item.id === id);
+    if (!element) return;
+    try { changeElement(id, rotateMapElement(preview.document, element, degrees)); }
+    catch (failure) { setError(failure.message); }
+  }
+
+  function duplicate() {
+    if (saving.current || !preview.document || !selected || mode === 'review') return;
+    try {
+      const element = duplicateMapElement(preview.document,
+        preview.document.elements.find(item => item.id === selected.id));
+      edit(previous => ({ ...previous, elements: [...previous.elements, element] }));
+      setSelectedId(element.id); setCanvasRevision(value => value + 1);
+    } catch (failure) { setError(failure.message); }
+  }
+
+  function travel(direction) {
+    if (saving.current || mapGestureActive || mode === 'review') return;
+    const next = travelEditor(history, direction);
+    setHistory(next);
+    if (!next.present.elements.some(element => element.id === selectedId))
+      setSelectedId(next.present.elements.at(-1)?.id || null);
+    setRemoveId(null); setMessage(''); setError('');
   }
 
   return <Screen go={leave} active="panel" scrollEnabled={!mapGestureActive}>
@@ -147,18 +199,29 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
       {error ? <Info title="No pudimos completar la acción">{error}</Info> : null}
       {message ? <Info title="Guardado">{message}</Info> : null}
       {!saved ? (error ? <Primary onPress={reload}>Reintentar</Primary> : <ActivityIndicator color={C.navy} />) : <>
-        <Primary disabled={busy || !preview.document || elements.length >= MAX_MAP_ELEMENTS} onPress={addRectangle}>Agregar rectángulo</Primary>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}><Primary variant="light" disabled={busy || mapGestureActive || !history.past.length || mode === 'review'}
+            onPress={() => travel('undo')}>Deshacer</Primary></View>
+          <View style={{ flex: 1 }}><Primary variant="light" disabled={busy || mapGestureActive || !history.future.length || mode === 'review'}
+            onPress={() => travel('redo')}>Rehacer</Primary></View>
+        </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1 }}><Primary variant={mode === 'move' ? 'dark' : 'light'} disabled={busy}
             onPress={() => setMode('move')}>Mover figuras</Primary></View>
           <View style={{ flex: 1 }}><Primary variant={mode === 'pan' ? 'dark' : 'light'} disabled={busy}
             onPress={() => setMode('pan')}>Recorrer mapa</Primary></View>
         </View>
-        {preview.document ? <MapViewport document={preview.document} onGestureActive={setMapGestureActive}
+        <Primary variant="light" disabled={busy || !preview.document} onPress={() => {
+          setMode(mode === 'review' ? 'move' : 'review'); setRemoveId(null);
+        }}>{mode === 'review' ? 'Volver a dibujar' : 'Revisar distribución'}</Primary>
+        {mode === 'review' ? <Info>Vista de revisión: puedes recorrer y seleccionar figuras, pero no modificarlas. Sigue siendo un borrador privado.</Info> : null}
+        {preview.document ? <MapViewport document={preview.document} onGestureActive={gestureActive}
           selectedElementId={selectedId} onSelectElement={id => { setSelectedId(id); setRemoveId(null); }} onMoveElement={moveElement}
+          onResizeElement={resizeElement} onAddElement={mode === 'review' ? undefined : addElement}
+          onRotateElement={mode === 'review' ? undefined : rotateElement} rotationError={error}
           mode={mode} disabled={busy} resetKey={canvasRevision} />
           : <Info title="Revisa el tamaño del área o de la figura">{preview.error}</Info>}
-        {selected ? <>
+        {selected && mode !== 'review' ? <>
           <Text style={{ color: C.navy, fontWeight: '700' }}>Ajustar figura seleccionada</Text>
           <Info>Los tamaños y posiciones son relativos. El giro va de 0 a menos de 360 grados. Los cambios se guardan al pulsar Guardar borrador.</Info>
           {[['label', 'Nombre de la figura'], ['x', 'Posición horizontal'], ['y', 'Posición vertical'],
@@ -166,23 +229,25 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
             <FieldCard key={name} label={label} value={String(selected[name] ?? '')}
               keyboardType={name === 'label' ? 'default' : 'decimal-pad'} editable={!busy}
               onChangeText={value => changeElement(selected.id, { [name]: value })} />)}
+          <Primary variant="light" disabled={busy || !preview.document || elements.length >= MAX_MAP_ELEMENTS}
+            onPress={duplicate}>Duplicar figura</Primary>
           <Primary variant="light" disabled={busy} onPress={() => setRemoveId(selected.id)}>Quitar figura</Primary>
         </> : null}
         {removeId && elements.some(element => element.id === removeId) ? <Info title="¿Quitar esta figura del borrador?">
           <Text>Se quitará solo la figura del mapa. No se elimina ningún estante, producto o equipo.</Text>
           <Primary variant="danger" disabled={busy} onPress={() => {
             if (saving.current) return;
-            setElements(previous => previous.filter(element => element.id !== removeId));
+            edit(previous => ({ ...previous, elements: previous.elements.filter(element => element.id !== removeId) }));
             if (selectedId === removeId) setSelectedId(null);
             setRemoveId(null); setMessage(''); setError('');
           }}>Confirmar eliminación</Primary>
           <Primary variant="light" disabled={busy} onPress={() => setRemoveId(null)}>Conservar figura</Primary>
         </Info> : null}
         <Info title="Prepara el área">Ajusta el ancho y el largo al tanteo. No necesitas medir el local: estos tamaños solo indican su proporción. La vista previa cambia al escribir; guarda para conservar los cambios.</Info>
-        <FieldCard label="Ancho del área" value={fields.width} keyboardType="decimal-pad" editable={!busy}
-          onChangeText={width => { setFields(previous => ({ ...previous, width })); setMessage(''); }} />
-        <FieldCard label="Largo del área" value={fields.height} keyboardType="decimal-pad" editable={!busy}
-          onChangeText={height => { setFields(previous => ({ ...previous, height })); setMessage(''); }} />
+        <FieldCard label="Ancho del área" value={fields.width} keyboardType="decimal-pad" editable={!busy && mode !== 'review'}
+          onChangeText={width => { if (!saving.current && mode !== 'review') edit(previous => ({ ...previous, fields: { ...previous.fields, width } })); }} />
+        <FieldCard label="Largo del área" value={fields.height} keyboardType="decimal-pad" editable={!busy && mode !== 'review'}
+          onChangeText={height => { if (!saving.current && mode !== 'review') edit(previous => ({ ...previous, fields: { ...previous.fields, height } })); }} />
         <Text style={{ color: C.muted }}>Versión del borrador: {saved.version} · Figuras en edición: {elements.length}</Text>
         <Primary onPress={save} loading={busy} disabled={conflict || mapGestureActive || !preview.document || (!dirty && saved.document !== null)}>Guardar borrador</Primary>
         <Primary variant="light" disabled={busy} onPress={reload}>Recargar versión guardada</Primary>
