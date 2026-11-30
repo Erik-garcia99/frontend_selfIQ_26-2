@@ -208,8 +208,8 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
       : 'Pellizca para acercar y arrastra dentro del recuadro. Para recorrer la pantalla, desliza fuera del mapa. También puedes usar los botones.'}</Text>
     {!document.elements.length ? <Text style={styles.copy}>{editing
       ? 'El área está lista. Elige una figura en la paleta para empezar.'
-      : 'El área está lista. Aún no hay figuras: podrás agregarlas en la siguiente entrega.'}</Text> : <>
-      <Text style={styles.title}>Figuras del borrador</Text>
+      : 'El área está lista. Aún no hay figuras.'}</Text> : <>
+      <Text style={styles.title}>{editing ? 'Figuras del borrador' : 'Figuras del mapa'}</Text>
       {document.elements.map(element => <Pressable key={element.id} accessibilityRole="button"
         accessibilityState={{ selected: element.id === selectedId }}
         disabled={disabled} onPress={() => { setLocalSelectedId(element.id); onSelectElement?.(element.id); }}
@@ -218,7 +218,7 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
       </Pressable>)}
     </>}
     {selected ? <Text accessibilityLiveRegion="polite" style={styles.copy}>
-      Seleccionado: {mapElementLabel(selected)} · {mapKindLabels[selected.kind]}. La asociación con estantes se agregará después.
+      Seleccionado: {mapElementLabel(selected)} · {mapKindLabels[selected.kind]}.
     </Text> : null}
   </View>;
 }

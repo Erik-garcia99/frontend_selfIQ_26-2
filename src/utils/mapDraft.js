@@ -18,9 +18,9 @@ export function resizeDraft(document, fields) {
 }
 
 export function mapDraftError(error) {
-  if (error?.status === 409) return 'El borrador cambió en otra sesión. Tus cambios siguen aquí. Recarga la versión guardada antes de volver a editar.';
+  if (error?.status === 409) return 'El borrador o el mapa publicado cambió en otra sesión. Tus cambios siguen aquí. Recarga la versión guardada antes de volver a editar.';
   if (error?.status === 403) return 'Tu cuenta ya no tiene permiso para editar este mapa o esta sucursal.';
   if (error?.status === 404) return 'El mapa todavía no está habilitado en el servidor o la sucursal ya no está disponible.';
-  if (error?.status === 422) return 'Revisa los tamaños. El área debe contener todas las figuras, incluso las giradas.';
+  if (error?.status === 422) return error?.message || 'Revisa los tamaños y las asociaciones. El área debe contener todas las figuras, incluso las giradas.';
   return error?.message || 'No pudimos guardar el borrador. Comprueba la conexión e inténtalo de nuevo.';
 }

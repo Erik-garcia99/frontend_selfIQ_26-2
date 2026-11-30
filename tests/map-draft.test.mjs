@@ -60,6 +60,27 @@ test('servicio usa sucursal codificada, versión y cliente HTTP existente', asyn
   } finally { globalThis.fetch = original; }
 });
 
+test('publicación usa revisiones de borrador y publicado, y lectura no consulta el borrador', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, status: 200, text: async () => JSON.stringify({ version: 1 }) };
+  };
+  try {
+    const links = [{ element_id: 'figure', shelf_id: 'shelf' }];
+    await mapService.saveDraft({ branchId: 'a/b', accessToken: 'token', baseVersion: 4,
+      document: resizeDraft(null, areaFields(null)), links });
+    await mapService.publish({ branchId: 'a/b', accessToken: 'token', baseVersion: 5, basePublishedVersion: 2 });
+    await mapService.readPublished({ branchId: 'a/b', accessToken: 'token' });
+    assert.deepEqual(JSON.parse(calls[0].options.body).links, links);
+    assert.match(calls[1].url, /\/branches\/a%2Fb\/map\/publish$/);
+    assert.deepEqual(JSON.parse(calls[1].options.body), { base_version: 5, base_published_version: 2 });
+    assert.match(calls[2].url, /\/branches\/a%2Fb\/map$/);
+    assert.equal(calls[2].options.method ?? 'GET', 'GET');
+  } finally { globalThis.fetch = original; }
+});
+
 test('conflicto y falta de acceso no se presentan como guardado', () => {
   assert.match(mapDraftError({ status: 409 }), /Tus cambios siguen aquí.*Recarga/);
   assert.match(mapDraftError({ status: 403 }), /permiso/);
@@ -67,7 +88,7 @@ test('conflicto y falta de acceso no se presentan como guardado', () => {
   assert.match(mapDraftError({ status: 422 }), /figuras/);
 });
 
-test('entrada móvil protegida, sin publicación ni modificaciones al mapa cliente', () => {
+test('entrada móvil de edición protegida y guardado independiente de publicación', () => {
   const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
   assert.match(source('../src/screens/PanelScreen.js'), /access\.mapDraft.*Mapa del local/);
   assert.match(source('../src/app/AppNavigator.js'), /'map-draft': MapDraft/);

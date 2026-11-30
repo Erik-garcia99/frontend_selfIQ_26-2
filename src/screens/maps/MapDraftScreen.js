@@ -8,6 +8,8 @@ import { areaFields, mapDraftError, resizeDraft } from '../../utils/mapDraft';
 import { canEditMap } from '../../utils/validation';
 import { colors as C } from '../../theme/colors';
 import MapViewport from '../../components/maps/MapViewport';
+import MapAssociations from '../../components/maps/MapAssociations';
+import { associateMapShelf, linksForElements } from '../../utils/mapLinks';
 import { changeEditor, duplicateMapElement, editorDocument, editorHistory, elementForMap,
   MAX_MAP_ELEMENTS, moveMapElement, resizeMapCorner, rotateMapElement, travelEditor } from '../../utils/mapEditor';
 
@@ -23,8 +25,8 @@ export default function MapDraftScreen({ go }) {
 
 export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   const [saved, setSaved] = useState(null);
-  const [history, setHistory] = useState(() => editorHistory({ fields: null, elements: [] }));
-  const { fields, elements } = history.present;
+  const [history, setHistory] = useState(() => editorHistory({ fields: null, elements: [], links: [] }));
+  const { fields, elements, links } = history.present;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,6 +37,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   const [mode, setMode] = useState('move');
   const [removeId, setRemoveId] = useState(null);
   const [canvasRevision, setCanvasRevision] = useState(0);
+  const [confirmPublish, setConfirmPublish] = useState(false);
   const saving = useRef(false);
   const mounted = useRef(true);
   const gestureGroup = useRef(null);
@@ -44,9 +47,12 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     try { return { document: editorDocument(saved?.document, fields, elements), error: '' }; }
     catch (failure) { return { document: null, error: failure.message }; }
   }, [saved, fields, elements]);
+  const currentLinks = useMemo(() => linksForElements(links, elements), [links, elements]);
   const dirty = fields !== null && (!preview.document || JSON.stringify(preview.document)
-    !== JSON.stringify(saved?.document || resizeDraft(null, areaFields(null))));
+    !== JSON.stringify(saved?.document || resizeDraft(null, areaFields(null)))
+    || JSON.stringify(currentLinks) !== JSON.stringify(linksForElements(saved?.links, saved?.document?.elements)));
   const selected = elements.find(element => element.id === selectedId);
+  const canDraw = mode !== 'review' && mode !== 'associate';
 
   useEffect(() => {
     mounted.current = true;
@@ -60,7 +66,8 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     mapService.readDraft({ branchId, accessToken }).then(result => {
       if (!active) return;
       setSaved(result);
-      setHistory(editorHistory({ fields: areaFields(result.document), elements: result.document?.elements || [] }));
+      setHistory(editorHistory({ fields: areaFields(result.document), elements: result.document?.elements || [],
+        links: result.links || [] }));
       setError(''); setConflict(false); setSelectedId(null); setRemoveId(null);
     }).catch(failure => { if (active) setError(mapDraftError(failure)); });
     return () => { active = false; };
@@ -88,9 +95,9 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   function reload() {
     if (saving.current) return;
     const run = () => {
-      setSaved(null); setHistory(editorHistory({ fields: null, elements: [] }));
+      setSaved(null); setHistory(editorHistory({ fields: null, elements: [], links: [] }));
       setError(''); setMessage(''); setConflict(false);
-      setSelectedId(null); setRemoveId(null);
+      setSelectedId(null); setRemoveId(null); setConfirmPublish(false);
       setAttempt(value => value + 1);
     };
     if (!dirty) return run();
@@ -107,13 +114,13 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     catch (failure) { setError(failure.message); return; }
     saving.current = true; setBusy(true); setError(''); setMessage('');
     try {
-      const result = await mapService.saveDraft({ branchId, accessToken, baseVersion: saved.version, document });
+      const result = await mapService.saveDraft({ branchId, accessToken, baseVersion: saved.version, document, links: currentLinks });
       if (!mounted.current) return;
       setSaved(result);
       // Guardar no borra el historial local ni restaura una figura eliminada.
       setHistory(previous => ({ ...previous, group: null,
-        present: { fields: areaFields(result.document), elements: result.document.elements } }));
-      setMessage('Borrador guardado. Todavía no está publicado.');
+        present: { fields: areaFields(result.document), elements: result.document.elements, links: result.links || [] } }));
+      setMessage('Borrador guardado. El mapa publicado no cambió.');
     } catch (failure) {
       if (mounted.current) {
         setError(mapDraftError(failure));
@@ -127,8 +134,11 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
 
   function edit(transform) {
     const group = gestureGroup.current;
-    setHistory(previous => changeEditor(previous, transform(previous.present), group));
-    setMessage(''); setError(''); setRemoveId(null);
+    setHistory(previous => {
+      const next = transform(previous.present);
+      return changeEditor(previous, { ...next, links: linksForElements(next.links, next.elements) }, group);
+    });
+    setMessage(''); setError(''); setRemoveId(null); setConfirmPublish(false);
   }
 
   function gestureActive(active) {
@@ -137,7 +147,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   }
 
   function addElement(type, center = null) {
-    if (saving.current || !preview.document || mode === 'review') return;
+    if (saving.current || !preview.document || !canDraw) return;
     try {
       const element = elementForMap(preview.document, type, center);
       edit(previous => previous.elements.length < MAX_MAP_ELEMENTS
@@ -149,7 +159,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   }
 
   function changeElement(id, patch) {
-    if (saving.current || mode === 'review') return;
+    if (saving.current || !canDraw) return;
     edit(previous => ({ ...previous,
       elements: previous.elements.map(element => element.id === id ? { ...element, ...patch } : element) }));
   }
@@ -166,7 +176,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   }
 
   function rotateElement(id, degrees) {
-    if (saving.current || mapGestureActive || !preview.document || mode === 'review') return;
+    if (saving.current || mapGestureActive || !preview.document || !canDraw) return;
     const element = preview.document.elements.find(item => item.id === id);
     if (!element) return;
     try { changeElement(id, rotateMapElement(preview.document, element, degrees)); }
@@ -174,7 +184,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   }
 
   function duplicate() {
-    if (saving.current || !preview.document || !selected || mode === 'review') return;
+    if (saving.current || !preview.document || !selected || !canDraw) return;
     try {
       const element = duplicateMapElement(preview.document,
         preview.document.elements.find(item => item.id === selected.id));
@@ -190,12 +200,42 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     if (!next.present.elements.some(element => element.id === selectedId))
       setSelectedId(next.present.elements.at(-1)?.id || null);
     setRemoveId(null); setMessage(''); setError('');
+    setConfirmPublish(false);
+  }
+
+  function assignShelf(shelfId) {
+    if (saving.current || mode !== 'associate' || !selected) return;
+    try {
+      const nextLinks = associateMapShelf(currentLinks, selected.id, shelfId);
+      edit(previous => ({ ...previous, links: nextLinks }));
+    } catch (failure) { setError(failure.message); }
+  }
+
+  async function publish() {
+    if (saving.current || !saved?.document || dirty || conflict || !currentLinks.length || mode !== 'associate') return;
+    saving.current = true; setBusy(true); setError(''); setMessage('');
+    try {
+      const result = await mapService.publish({ branchId, accessToken, baseVersion: saved.version,
+        basePublishedVersion: saved.published_version || 0 });
+      if (!mounted.current) return;
+      setSaved(previous => ({ ...previous, published_version: result.version }));
+      setConfirmPublish(false);
+      setMessage(`Mapa publicado (versión ${result.version}). El personal y los clientes ya pueden consultar esta copia.`);
+    } catch (failure) {
+      if (mounted.current) {
+        setError(mapDraftError(failure));
+        if (failure?.status === 409) setConflict(true);
+      }
+    } finally {
+      saving.current = false;
+      if (mounted.current) setBusy(false);
+    }
   }
 
   return <Screen go={leave} active="panel" scrollEnabled={!mapGestureActive}>
     <Head title="Mapa del local" subtitle={branchName || 'Sucursal seleccionada'} back="Panel" onBack={() => leave('panel')} />
     <View style={{ gap: 16, paddingTop: 20 }}>
-      <Text style={{ color: C.muted }}>Borrador privado: todavía no está publicado para el resto del personal ni los clientes.</Text>
+      <Text style={{ color: C.muted }}>Estás editando el borrador privado. Solo Publicar mapa cambia lo que ve el personal y los clientes.</Text>
       {error ? <Info title="No pudimos completar la acción">{error}</Info> : null}
       {message ? <Info title="Guardado">{message}</Info> : null}
       {!saved ? (error ? <Primary onPress={reload}>Reintentar</Primary> : <ActivityIndicator color={C.navy} />) : <>
@@ -214,14 +254,16 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
         <Primary variant="light" disabled={busy || !preview.document} onPress={() => {
           setMode(mode === 'review' ? 'move' : 'review'); setRemoveId(null);
         }}>{mode === 'review' ? 'Volver a dibujar' : 'Revisar distribución'}</Primary>
+        <Primary variant={mode === 'associate' ? 'dark' : 'light'} disabled={busy || !preview.document}
+          onPress={() => { setMode('associate'); setRemoveId(null); setConfirmPublish(false); }}>Asociar y publicar</Primary>
         {mode === 'review' ? <Info>Vista de revisión: puedes recorrer y seleccionar figuras, pero no modificarlas. Sigue siendo un borrador privado.</Info> : null}
         {preview.document ? <MapViewport document={preview.document} onGestureActive={gestureActive}
           selectedElementId={selectedId} onSelectElement={id => { setSelectedId(id); setRemoveId(null); }} onMoveElement={moveElement}
-          onResizeElement={resizeElement} onAddElement={mode === 'review' ? undefined : addElement}
-          onRotateElement={mode === 'review' ? undefined : rotateElement} rotationError={error}
-          mode={mode} disabled={busy} resetKey={canvasRevision} />
+          onResizeElement={resizeElement} onAddElement={canDraw ? addElement : undefined}
+          onRotateElement={canDraw ? rotateElement : undefined} rotationError={error}
+          mode={mode === 'associate' ? 'review' : mode} disabled={busy} resetKey={canvasRevision} />
           : <Info title="Revisa el tamaño del área o de la figura">{preview.error}</Info>}
-        {selected && mode !== 'review' ? <>
+        {selected && canDraw ? <>
           <Text style={{ color: C.navy, fontWeight: '700' }}>Ajustar figura seleccionada</Text>
           <Info>Los tamaños y posiciones son relativos. El giro va de 0 a menos de 360 grados. Los cambios se guardan al pulsar Guardar borrador.</Info>
           {[['label', 'Nombre de la figura'], ['x', 'Posición horizontal'], ['y', 'Posición vertical'],
@@ -243,11 +285,28 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
           }}>Confirmar eliminación</Primary>
           <Primary variant="light" disabled={busy} onPress={() => setRemoveId(null)}>Conservar figura</Primary>
         </Info> : null}
+        {mode === 'associate' ? <>
+          <MapAssociations key={`${branchId}:${selectedId || 'none'}`} branchId={branchId} accessToken={accessToken}
+            elements={elements} links={currentLinks} selectedId={selectedId} onAssign={assignShelf}
+            onOpenShelves={() => leave('shelves')} disabled={busy} />
+          <Text style={{ color: C.muted }}>Versión publicada: {saved.published_version || 0}. Guardar borrador no cambia esa publicación.</Text>
+          {saved.invalid_element_ids?.length ? <Info>La versión guardada tiene asociaciones no disponibles. Revisa la lista, quítalas o cámbialas y guarda antes de publicar.</Info> : null}
+          {dirty ? <Info>Guarda el borrador con sus asociaciones antes de publicar.</Info> : null}
+          {!currentLinks.length ? <Info>Publicar requiere al menos una figura asociada a un estante activo.</Info> : null}
+          <Primary disabled={busy || dirty || conflict || !currentLinks.length || Boolean(saved.invalid_element_ids?.length)}
+            onPress={() => setConfirmPublish(true)}>Publicar mapa</Primary>
+          {confirmPublish ? <Info title="¿Publicar esta distribución?">
+            <Text>Se reemplazará el mapa publicado por la versión guardada del borrador. Tus próximas ediciones seguirán siendo privadas hasta volver a publicar.</Text>
+            <Primary disabled={busy} onPress={publish}>Confirmar publicación</Primary>
+            <Primary variant="light" disabled={busy} onPress={() => setConfirmPublish(false)}>Cancelar publicación</Primary>
+          </Info> : null}
+        </> : null}
+        <Primary variant="light" disabled={busy} onPress={() => leave('map-published')}>Ver mapa publicado</Primary>
         <Info title="Prepara el área">Ajusta el ancho y el largo al tanteo. No necesitas medir el local: estos tamaños solo indican su proporción. La vista previa cambia al escribir; guarda para conservar los cambios.</Info>
-        <FieldCard label="Ancho del área" value={fields.width} keyboardType="decimal-pad" editable={!busy && mode !== 'review'}
-          onChangeText={width => { if (!saving.current && mode !== 'review') edit(previous => ({ ...previous, fields: { ...previous.fields, width } })); }} />
-        <FieldCard label="Largo del área" value={fields.height} keyboardType="decimal-pad" editable={!busy && mode !== 'review'}
-          onChangeText={height => { if (!saving.current && mode !== 'review') edit(previous => ({ ...previous, fields: { ...previous.fields, height } })); }} />
+        <FieldCard label="Ancho del área" value={fields.width} keyboardType="decimal-pad" editable={!busy && canDraw}
+          onChangeText={width => { if (!saving.current && canDraw) edit(previous => ({ ...previous, fields: { ...previous.fields, width } })); }} />
+        <FieldCard label="Largo del área" value={fields.height} keyboardType="decimal-pad" editable={!busy && canDraw}
+          onChangeText={height => { if (!saving.current && canDraw) edit(previous => ({ ...previous, fields: { ...previous.fields, height } })); }} />
         <Text style={{ color: C.muted }}>Versión del borrador: {saved.version} · Figuras en edición: {elements.length}</Text>
         <Primary onPress={save} loading={busy} disabled={conflict || mapGestureActive || !preview.document || (!dirty && saved.document !== null)}>Guardar borrador</Primary>
         <Primary variant="light" disabled={busy} onPress={reload}>Recargar versión guardada</Primary>

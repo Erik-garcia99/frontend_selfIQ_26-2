@@ -34,8 +34,8 @@ export function Screen({ children, go, active, nav: Nav = BottomNav, scrollEnabl
     {go && Nav ? <Nav go={go} active={active} /> : null}</View>;
 }
 
-export function ClientScreen({ children, go, active }) {
-  return <Screen go={go} active={active} nav={ClientBottomNav}>{children}</Screen>;
+export function ClientScreen({ children, go, active, scrollEnabled = true }) {
+  return <Screen go={go} active={active} nav={ClientBottomNav} scrollEnabled={scrollEnabled}>{children}</Screen>;
 }
 
 export function AuthScreen({ children }) {

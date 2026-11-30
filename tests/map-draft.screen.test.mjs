@@ -9,12 +9,14 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as model from '../src/utils/mapDraft.js';
 import * as editor from '../src/utils/mapEditor.js';
+import * as linkModel from '../src/utils/mapLinks.js';
 
 const require = createRequire(import.meta.url);
 const expoRequire = createRequire(require.resolve('expo/package.json'));
 const { transformSync } = expoRequire('@babel/core');
 const wrap = ({ children }) => React.createElement('div', null, children);
 const Preview = () => React.createElement('div', null, 'Vista previa del mapa');
+const Associations = () => null;
 const ui = {
   Screen: wrap,
   Head: ({ title }) => React.createElement('h1', null, title),
@@ -71,9 +73,11 @@ function harness(service) {
     };
     if (id === '../../components/layout') return ui;
     if (id === '../../components/maps/MapViewport') return Preview;
+    if (id === '../../components/maps/MapAssociations') return Associations;
     if (id === '../../services/mapService') return { mapService: service };
     if (id === '../../utils/mapDraft') return model;
     if (id === '../../utils/mapEditor') return editor;
+    if (id === '../../utils/mapLinks') return linkModel;
     if (id === '../../utils/validation') return { canEditMap: () => true };
     if (id === '../../context/AuthContext' || id === '../../context/DeviceContext') return {};
     if (id === '../../theme/colors') return { colors: {} };
@@ -114,6 +118,7 @@ const button = (tree, label) => find(tree, ui.Primary, props => props.children =
 const field = (tree, label) => find(tree, ui.FieldCard, props => props.label === label);
 const preview = tree => find(tree, Preview, () => true);
 const add = (screen, type = 'rectangle', point) => preview(screen.render()).onAddElement(type, point);
+const associations = screen => find(screen.render(), Associations, () => true);
 const html = tree => renderToStaticMarkup(tree);
 
 test('carga, guarda una vez ante doble toque y recupera versión confirmada', async () => {
@@ -458,4 +463,109 @@ test('rectángulo girado llega a la orilla, se guarda y vuelve a abrir sin separ
   assert.deepEqual(preview(reopened.render()).document.elements[0], edge);
   assert.ok(Math.abs(editor.elementBounds(preview(reopened.render()).document.elements[0]).left) < 1e-7);
   reopened.unmount();
+});
+
+test('E4 asocia, guarda y publica solo la copia guardada; editar después conserva el publicado', async () => {
+  let stored = initial, published = null, calls = 0;
+  const screen = harness({
+    readDraft: async () => stored,
+    saveDraft: async ({ document, links }) => {
+      stored = { ...stored, version: stored.version + 1,
+        document: structuredClone(document), links: structuredClone(links) };
+      return stored;
+    },
+    publish: async payload => {
+      calls++;
+      assert.equal(payload.baseVersion, 1);
+      assert.equal(payload.basePublishedVersion, 0);
+      published = structuredClone(stored);
+      return { version: 1 };
+    },
+  });
+  screen.render(); await tick();
+  add(screen);
+  const figure = preview(screen.render()).document.elements[0];
+  button(screen.render(), 'Asociar y publicar').onPress();
+  assert.equal(preview(screen.render()).onAddElement, undefined);
+  associations(screen).onAssign('shelf');
+  assert.equal(button(screen.render(), 'Publicar mapa').disabled, true, 'nunca publicar cambios sin guardar');
+  await button(screen.render(), 'Guardar borrador').onPress();
+  assert.deepEqual(stored.links, [{ element_id: figure.id, shelf_id: 'shelf' }]);
+  assert.equal(button(screen.render(), 'Publicar mapa').disabled, false);
+  button(screen.render(), 'Publicar mapa').onPress();
+  button(screen.render(), 'Cancelar publicación').onPress();
+  assert.equal(calls, 0);
+  button(screen.render(), 'Publicar mapa').onPress();
+  const confirm = button(screen.render(), 'Confirmar publicación').onPress;
+  const pending = confirm();
+  await confirm();
+  await pending;
+  assert.equal(calls, 1);
+  assert.match(html(screen.render()), /Mapa publicado \(versión 1\)/);
+  button(screen.render(), 'Mover figuras').onPress();
+  field(screen.render(), 'Nombre de la figura').onChangeText('Cambio privado');
+  await button(screen.render(), 'Guardar borrador').onPress();
+  assert.notEqual(stored.document.elements[0].label, published.document.elements[0].label);
+  assert.equal(calls, 1);
+  assert.deepEqual(stored.links, published.links);
+  screen.unmount();
+});
+
+test('asociaciones se deshacen, no se duplican al copiar figuras y vuelven con deshacer eliminación', async () => {
+  let stored;
+  const screen = harness({
+    readDraft: async () => initial,
+    saveDraft: async ({ document, links }) => {
+      stored = { ...initial, version: 1, document, links };
+      return stored;
+    },
+  });
+  screen.render(); await tick();
+  add(screen);
+  const first = preview(screen.render()).document.elements[0];
+  button(screen.render(), 'Asociar y publicar').onPress();
+  associations(screen).onAssign('shelf');
+  assert.equal(associations(screen).links.length, 1);
+  button(screen.render(), 'Deshacer').onPress();
+  assert.equal(associations(screen).links.length, 0);
+  button(screen.render(), 'Rehacer').onPress();
+  assert.equal(associations(screen).links.length, 1);
+  button(screen.render(), 'Mover figuras').onPress();
+  button(screen.render(), 'Duplicar figura').onPress();
+  button(screen.render(), 'Asociar y publicar').onPress();
+  assert.equal(associations(screen).links.length, 1, 'duplicar figura no duplica estante');
+  associations(screen).onAssign('shelf');
+  assert.match(html(screen.render()), /ya está colocado/);
+  assert.equal(associations(screen).links.length, 1);
+  preview(screen.render()).onSelectElement(first.id);
+  button(screen.render(), 'Mover figuras').onPress();
+  button(screen.render(), 'Quitar figura').onPress();
+  button(screen.render(), 'Confirmar eliminación').onPress();
+  await button(screen.render(), 'Guardar borrador').onPress();
+  assert.equal(stored.links.length, 0);
+  button(screen.render(), 'Deshacer').onPress();
+  button(screen.render(), 'Asociar y publicar').onPress();
+  assert.deepEqual(associations(screen).links, [{ element_id: first.id, shelf_id: 'shelf' }]);
+  screen.unmount();
+});
+
+test('conflicto de publicación conserva dibujo y vínculos hasta recarga confirmada', async () => {
+  const element = editor.rectangleForMap({ width: 100, height: 100, elements: [] });
+  const stored = { ...initial, version: 4, published_version: 2,
+    document: { schema_version: 1, width: 100, height: 100, elements: [element] },
+    links: [{ element_id: element.id, shelf_id: 'shelf' }] };
+  const screen = harness({
+    readDraft: async () => structuredClone(stored),
+    publish: async () => { throw { status: 409 }; },
+  });
+  screen.render(); await tick();
+  preview(screen.render()).onSelectElement(element.id);
+  button(screen.render(), 'Asociar y publicar').onPress();
+  button(screen.render(), 'Publicar mapa').onPress();
+  await button(screen.render(), 'Confirmar publicación').onPress();
+  assert.deepEqual(preview(screen.render()).document, stored.document);
+  assert.deepEqual(associations(screen).links, stored.links);
+  assert.equal(button(screen.render(), 'Publicar mapa').disabled, true);
+  assert.match(html(screen.render()), /Tus cambios siguen aquí/);
+  screen.unmount();
 });
