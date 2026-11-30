@@ -3,7 +3,7 @@ import { Nav } from '../components/ui';
 import BranchSwitcher from '../components/BranchSwitcher';
 import { useDevices } from '../context/DeviceContext';
 import { useAuth } from '../context/AuthContext';
-import { canManage, canCreateBranch } from '../utils/validation';
+import { visiblePanelSections } from '../utils/staffAccess';
 import { navIcons, frameIcons } from '../theme/assets';
 import { styles } from '../theme/styles';
 
@@ -19,6 +19,8 @@ function PanelTile({ title, detail, icon, onPress }) {
 export default function PanelScreen({ go }) {
   const { user } = useAuth();
   const d = useDevices();
+  const access = visiblePanelSections(user);
+  const hasAdminTools = access.operations || access.approve || access.tokens || access.logs || access.people || access.branch;
   return <View style={styles.appPage}>
     <ScrollView contentContainerStyle={styles.panelContent}>
       <View style={styles.homeHeader}>
@@ -30,23 +32,30 @@ export default function PanelScreen({ go }) {
       <View style={styles.panelGrid}>
         <PanelTile title="Control de LED" detail="Productos asociados · ON / OFF" icon={frameIcons.shelves}
           onPress={() => { d.setDraft({ controlBack: 'panel' }); go('test-product-light'); }} />
+        <PanelTile title="Estantes" detail="Productos, luces y cámara de cada repisa." icon={frameIcons.shelves} onPress={() => go('shelves')} />
       </View>
 
-      {canManage(user) ? <>
+      {access.operations ? <>
         <Text style={styles.homeSectionLabel}>Operación</Text>
         <View style={styles.panelGrid}>
           <PanelTile title="Dispositivos" detail="Equipos, búsqueda y configuración." icon={navIcons.settings} onPress={() => go('devices')} />
           <PanelTile title="Repisas" detail="Estado visual y umbrales por zona." icon={frameIcons.shelves} onPress={() => go('shelf-states')} />
           <PanelTile title="Productos" detail="Catálogo usado por estantes y cámaras." icon={frameIcons.inventory} onPress={() => go('products')} />
         </View>
+      </> : null}
 
-        <Text style={styles.homeSectionLabel}>Personal y acceso</Text>
+      {access.approve || access.tokens || access.logs || access.people || access.branch ? <>
+        <Text style={styles.homeSectionLabel}>Personal y registro</Text>
         <View style={styles.panelGrid}>
-          <PanelTile title="Aprobar usuarios" detail="Revisa cuentas pendientes." icon={navIcons.panel} onPress={() => go('approve')} />
-          <PanelTile title="Tokens" detail="Administra accesos de registro." icon={navIcons.settings} onPress={() => go('tokens')} />
-          {canCreateBranch(user) ? <PanelTile title="Nueva sucursal" detail="Agrega otra tienda a la empresa." icon={frameIcons.shelves} onPress={() => go('branch')} /> : null}
+          {access.people ? <PanelTile title="Personas" detail="Empleados, clientes y proveedores." icon={navIcons.panel} onPress={() => go('people')} /> : null}
+          {access.approve ? <PanelTile title="Aprobar usuarios" detail="Revisa cuentas pendientes." icon={navIcons.panel} onPress={() => go('approve')} /> : null}
+          {access.tokens ? <PanelTile title="Tokens" detail="Administra accesos de registro." icon={navIcons.settings} onPress={() => go('tokens')} /> : null}
+          {access.logs ? <PanelTile title="Bitácora" detail="Consulta y descarga lo ocurrido en la sucursal." icon={navIcons.panel} onPress={() => go('logs')} /> : null}
+          {access.branch ? <PanelTile title="Nueva sucursal" detail="Agrega otra tienda a la empresa." icon={frameIcons.shelves} onPress={() => go('branch')} /> : null}
         </View>
-      </> : <View style={styles.panelEmpty}><Text style={styles.panelEmptyTitle}>Sin herramientas administrativas</Text><Text style={styles.panelEmptyText}>Tu cuenta puede consultar la operación disponible, pero no administrar personal o dispositivos.</Text></View>}
+      </> : null}
+
+      {!hasAdminTools ? <View style={styles.panelEmpty}><Text style={styles.panelEmptyTitle}>Sin herramientas administrativas</Text><Text style={styles.panelEmptyText}>Tu cuenta puede consultar la operación disponible, pero no administrar personal o dispositivos.</Text></View> : null}
     </ScrollView>
     <Nav active="panel" go={go} />
   </View>;

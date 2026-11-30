@@ -43,6 +43,11 @@ function normalizeProduct(value = {}) {
   };
 }
 
+function normalizeShelfProduct(value = {}) {
+  return { ...normalizeProduct(value),
+    physicalConfigured: value.physicalConfigured === true || value.physical_configured === true };
+}
+
 function normalizeGateway(value) {
   return { id: value.gateway_id, name: value.name || 'Gateway', online: value.connected === true };
 }
@@ -300,6 +305,11 @@ export const deviceAdapter = {
       id: shelf.id,
       name: shelf.name,
       location: shelf.location ?? null,
+      cameraNodeId: shelf.cameraNodeId ?? null,
+      cameraName: shelf.cameraName ?? null,
+      productCount: Number(shelf.productCount ?? 0),
+      lightCount: Number(shelf.lightCount ?? 0),
+      guideNodeCount: Number(shelf.guideNodeCount ?? 0),
     }));
   },
 
@@ -308,11 +318,62 @@ export const deviceAdapter = {
     return list(rows).map(normalizeProduct);
   },
 
+  async createBranchShelf({ branchId, name, location, accessToken }) {
+    const result = await apiRequest(`${branchPath(branchId)}/shelves`, {
+      method: 'POST',
+      accessToken,
+      body: { name, location_label: location ?? null },
+    });
+    return confirmed(result, 'La repisa no fue confirmada.');
+  },
+
+  async readShelf({ branchId, shelfId, accessToken }) {
+    return apiRequest(`${branchPath(branchId)}/shelves/${encodeURIComponent(shelfId)}`, { accessToken });
+  },
+
+  async deleteShelf({ branchId, shelfId, accessToken }) {
+    return apiRequest(`${branchPath(branchId)}/shelves/${encodeURIComponent(shelfId)}`, {
+      method: 'DELETE', accessToken,
+    });
+  },
+
   async listShelfProducts({ branchId, shelfId, accessToken }) {
     if (!shelfId) return [];
     const rows = await apiRequest(
       `${branchPath(branchId)}/shelves/${encodeURIComponent(shelfId)}/products`, { accessToken });
-    return list(rows).map(normalizeProduct);
+    return list(rows).map(normalizeShelfProduct);
+  },
+
+  // Productos ya asociados a los LED de la repisa (dominio de la guía).
+  // Distinto de `listShelfProducts`, que devuelve la configuración `shelf_product`.
+  async listShelfGuideProducts({ branchId, shelfId, accessToken }) {
+    if (!shelfId) return [];
+    const rows = await apiRequest(
+      `${branchPath(branchId)}/shelves/${encodeURIComponent(shelfId)}/guide-products`, { accessToken });
+    return list(rows).map((value = {}) => ({
+      id: value.id,
+      sku: value.sku ?? '',
+      name: value.name ?? '',
+      active: value.active !== false,
+    }));
+  },
+
+  async addShelfProduct({ branchId, shelfId, productId, accessToken }) {
+    return apiRequest(`${branchPath(branchId)}/shelves/${encodeURIComponent(shelfId)}/products`, {
+      method: 'POST',
+      accessToken,
+      body: { product_id: productId },
+    });
+  },
+
+  async removeShelfProduct({ branchId, shelfId, productId, withLight, accessToken }) {
+    // El backend exige confirmación explícita cuando el producto aún tiene un
+    // LED asociado en esta repisa; evita dejar la luz apuntando a un producto
+    // que ya no está en la repisa.
+    const query = withLight ? '?with_light=true' : '';
+    return apiRequest(
+      `${branchPath(branchId)}/shelves/${encodeURIComponent(shelfId)}/products/${encodeURIComponent(productId)}${query}`,
+      { method: 'DELETE', accessToken });
   },
 
   async createProduct({ branchId, sku, name, accessToken }) {
