@@ -74,12 +74,12 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     return () => { active = false; };
   }, [branchId, accessToken, attempt, saved]);
 
-  const leave = (next) => {
+  const leave = (next, params) => {
     if (saving.current) return;
-    if (!dirty) return go(next);
+    if (!dirty) return go(next, params);
     Alert.alert('Cambios sin guardar', 'Si sales ahora perderás los cambios del mapa.', [
       { text: 'Seguir editando', style: 'cancel' },
-      { text: 'Salir sin guardar', style: 'destructive', onPress: () => go(next) },
+      { text: 'Salir sin guardar', style: 'destructive', onPress: () => go(next, params) },
     ]);
   };
   useEffect(() => {
@@ -283,7 +283,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
           {mode === 'associate' ? <MapAssociations key={branchId} branchId={branchId} accessToken={accessToken}
             elements={elements} links={currentLinks} selectedId={selectedId} onAssign={assignShelf}
             pickerTarget={pickerTarget} onOpenPicker={setPickerTarget} onClosePicker={() => setPickerTarget(null)}
-            onOpenShelves={() => leave('shelves')} disabled={busy} /> : null}
+            onOpenShelves={shelfId => leave('shelves', shelfId ? { shelfId } : undefined)} disabled={busy} /> : null}
         </MapViewport>
           : <Info title="Revisa el tamaño del área o de la figura">{preview.error}</Info>}
         {selected && canDraw ? <>

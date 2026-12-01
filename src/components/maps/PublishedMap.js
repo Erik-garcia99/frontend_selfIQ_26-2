@@ -4,6 +4,7 @@ import { Info, Primary } from '../layout';
 import { mapService } from '../../services/mapService';
 import { colors as C } from '../../theme/colors';
 import MapViewport from './MapViewport';
+import MapSheet from './MapSheet';
 
 export default function PublishedMap(props) {
   return <PublishedMapContent key={`${props.branchId}:${props.accessToken}:${props.refreshKey ?? 0}`} {...props} />;
@@ -13,6 +14,11 @@ export function PublishedMapContent({ branchId, accessToken, onGestureActive, hi
   const [state, setState] = useState({ loading: true, data: null, error: '' });
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
+  const [sheetShelfId, setSheetShelfId] = useState(null);
+  const [touched, setTouched] = useState(false);
+  useEffect(() => {
+    setTouched(false); setSelectedId(null); setSheetShelfId(null);
+  }, [branchId, highlightedShelfId]);
   useEffect(() => {
     let active = true;
     mapService.readPublished({ branchId, accessToken }).then(data => {
@@ -38,7 +44,12 @@ export function PublishedMapContent({ branchId, accessToken, onGestureActive, hi
   };
   const { data } = state;
   const highlighted = data?.links?.find(link => link.shelf_id === highlightedShelfId)?.element_id;
-  const selected = data?.links?.find(link => link.element_id === (selectedId || highlighted));
+  // Tras un toque del usuario manda su selección, no el resaltado anterior.
+  const activeId = touched ? selectedId : (selectedId || highlighted);
+  const selected = data?.links?.find(link => link.element_id === activeId);
+  // Un producto puede estar asociado a un estante que aún no se colocó en el
+  // croquis: no se resalta otra figura y se explica la ausencia.
+  const missingHighlight = Boolean(highlightedShelfId && data?.document && !highlighted);
   return <View style={{ gap: 12, marginTop: 16 }}>
     <Text style={{ color: C.navy, fontWeight: '700', fontSize: 17 }}>Mapa publicado</Text>
     {state.loading ? <ActivityIndicator color={C.navy} /> : state.error ? <Info>{state.error}</Info>
@@ -46,13 +57,26 @@ export function PublishedMapContent({ branchId, accessToken, onGestureActive, hi
       : <>
         <Text style={{ color: C.muted }}>Versión publicada: {data.version}</Text>
         {data.status === 'needs_update' ? <Info title="El mapa necesita actualización">Algunos estantes ya no están disponibles. El croquis se conserva para orientarte, pero esas ubicaciones no se ofrecen.</Info> : null}
-        <MapViewport document={data.document} mode="pan" selectedElementId={selectedId || highlighted || null}
-          onSelectElement={setSelectedId} onGestureActive={onGestureActive} />
+        {missingHighlight ? <Info title="Este estante no está en el plano">
+          El producto pertenece a un estante registrado, pero ese estante todavía no aparece en el croquis publicado. Puedes buscarlo en la lista de estantes.
+        </Info> : null}
+        <MapViewport document={data.document} mode="pan" selectedElementId={activeId || null}
+          onSelectElement={id => { setTouched(true); setSelectedId(id || null); setSheetShelfId(null); }}
+          onGestureActive={onGestureActive} />
         {selected ? <Info title="Estante seleccionado">{selected.shelf_name}</Info> : null}
+        {selected ? <Primary variant="light" onPress={() => setSheetShelfId(selected.shelf_id)}>
+          Ver productos del estante
+        </Primary> : null}
+        {sheetShelfId ? <>
+          <MapSheet key={sheetShelfId} branchId={branchId} accessToken={accessToken}
+            shelfId={sheetShelfId} />
+          <Primary variant="light" onPress={() => setSheetShelfId(null)}>Cerrar ficha</Primary>
+        </> : null}
         {data.links?.length ? <View style={{ gap: 8 }}>
           <Text style={{ color: C.navy, fontWeight: '700' }}>Estantes colocados</Text>
           {data.links.map(link => <Primary key={link.element_id} variant="light"
-            onPress={() => setSelectedId(link.element_id)}>{link.shelf_name}</Primary>)}
+            onPress={() => { setTouched(true); setSelectedId(link.element_id); setSheetShelfId(null); }}>
+            {link.shelf_name}</Primary>)}
         </View> : <Info>Actualmente no hay estantes disponibles asociados a este croquis.</Info>}
       </>}
     <Primary variant="light" disabled={state.loading} onPress={reload}>Actualizar mapa publicado</Primary>

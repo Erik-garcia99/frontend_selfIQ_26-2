@@ -111,6 +111,7 @@ test('Pantalla de estantes: alta y aviso en lenguaje sencillo', () => {
   assert.ok(markup.includes('Repisa A'));
   assert.ok(markup.includes('Antes de empezar'));
   assert.ok(markup.includes('tamaño y su posición'));
+  assert.ok(markup.includes('Toca la repisa para elegir sus productos'), 'La tarjeta indica cómo asociar productos');
   const screen = source('../src/screens/devices/ShelvesScreen.js');
   assert.ok(screen.includes('physicalConfigured'));
   assert.ok(!screen.includes('Antes de instalar hardware'), 'Sin tecnicismos en el aviso');
@@ -124,6 +125,11 @@ test('el hub expande productos, luces y cámara sin pantalla de detalle', () => 
   assert.ok(markup.includes('1 LED'));
   assert.ok(markup.includes('Sin cámara'));
   assert.ok(markup.includes('Productos previstos'));
+  assert.ok(markup.includes('Elegir productos disponibles'), 'El estante selecciona productos del catálogo');
+  const code = source('../src/screens/devices/ShelvesScreen.js');
+  assert.ok(code.includes('listShelfProductAssignments'), 'El catálogo consulta dónde está cada producto');
+  assert.ok(code.includes('En otro estante'), 'Un producto ya colocado no se ofrece de nuevo');
+  assert.ok(code.includes('Un producto solo puede estar en un estante'));
   assert.ok(markup.includes('Leche'));
   assert.ok(markup.includes('LED 1 · Luz 1'));
   assert.ok(markup.includes('Vincular cámara'));

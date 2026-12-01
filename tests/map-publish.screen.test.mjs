@@ -56,9 +56,11 @@ function harness(path, props, replacements, exportName = 'default') {
       readShelf: () => assert.fail('Consulta de contenido no esperada'),
     } },
     './MapViewport': Preview,
+    './MapSheet': () => null,
     ...replacements,
   };
-  mod.require = id => id in modules ? modules[id] : require(id);
+  const moduleRequire = createRequire(filename);
+  mod.require = id => id in modules ? modules[id] : moduleRequire(id);
   const { code } = transformSync(readFileSync(filename, 'utf8'), {
     filename, babelrc: false, configFile: false,
     plugins: [[expoRequire.resolve('@babel/plugin-transform-react-jsx'), { runtime: 'automatic' }],
@@ -282,5 +284,56 @@ test('cambiar de figura no vuelve a cargar lista y muestra la asociación existe
   screen.render(); await tick();
   assert.equal(reads, 1);
   assert.match(html(screen), /Todavía sin estante/);
+  screen.unmount();
+});
+
+test('el mapa publicado abre la ficha del estante sin ofrecer edición', async () => {
+  const Sheet = ({ shelfId }) => React.createElement('aside', null, `Ficha ${shelfId}`);
+  const screen = harness('../src/components/maps/PublishedMap.js',
+    { branchId: 'branch', accessToken: 'token', highlightedShelfId: 'shelf' },
+    { '../../services/mapService': { mapService: { readPublished: async () => published } },
+      './MapSheet': Sheet }, 'PublishedMapContent');
+  screen.render(); await tick();
+  assert.equal(find(screen.render(), Preview).onMoveElement, undefined);
+  button(screen, 'Ver productos del estante').onPress();
+  assert.equal(find(screen.render(), Sheet)?.shelfId, 'shelf');
+  assert.match(html(screen), /Ficha shelf/);
+  screen.unmount();
+});
+
+test('producto con estante no colocado avisa y no resalta otra figura', async () => {
+  const unplaced = { ...published, links: [] };
+  const screen = harness('../src/components/maps/PublishedMap.js',
+    { branchId: 'branch', accessToken: 'token', highlightedShelfId: 'sin-plano' },
+    { '../../services/mapService': { mapService: { readPublished: async () => unplaced } } },
+    'PublishedMapContent');
+  screen.render(); await tick();
+  assert.match(html(screen), /Este estante no está en el plano/);
+  assert.equal(find(screen.render(), Preview).selectedElementId, null);
+  screen.unmount();
+});
+
+test('salir del editor a Estantes conserva el estante elegido', () => {
+  const source = readFileSync(new URL('../src/screens/maps/MapDraftScreen.js', import.meta.url), 'utf8');
+  assert.ok(source.includes("leave('shelves', shelfId ? { shelfId } : undefined)"));
+  assert.ok(source.includes('go(next, params)'));
+});
+
+test('el selector abre Estantes en ese estante para elegir sus productos', async () => {
+  let opened = null;
+  const screen = harness('../src/components/maps/MapAssociations.js', {
+    branchId: 'branch', accessToken: 'token', selectedId: 'figure', elements: document.elements,
+    links: [], state: { loading: false, error: '', shelves: [{ id: 'shelf', name: 'Estante A' }] },
+    onAssign() {}, onClose() {}, onRefresh() {}, onOpenShelves: id => { opened = id; },
+    onOpenPicker() {}, onClosePicker() {},
+  }, { '../../services/deviceAdapter': { deviceAdapter: {
+    readShelf: async () => ({ products: [], lights: [], cameraName: null }),
+  } } }, 'ShelfPicker');
+  screen.render(); await tick();
+  assert.equal(touch(screen, 'Elegir productos de este estante'), null);
+  touch(screen, 'Ver contenido de Estante A').onPress();
+  screen.render(); await tick();
+  touch(screen, 'Elegir productos de este estante').onPress();
+  assert.equal(opened, 'shelf');
   screen.unmount();
 });

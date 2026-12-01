@@ -10,7 +10,7 @@ export default function CustomerMapScreen({ go, back, params }) {
   const { accessToken } = useAuth();
 
   const [branches, setBranches] = useState([]);
-  const [selectedBranchId, setSelectedBranchId] = useState(null);
+  const [selectedBranchId, setSelectedBranchId] = useState(params?.branchId || null);
   const [loadingBranches, setLoadingBranches] = useState(true);
 
   const [shelves, setShelves] = useState([]);
@@ -32,7 +32,9 @@ export default function CustomerMapScreen({ go, back, params }) {
         const items = data.items || [];
         setBranches(items);
         if (items.length > 0) {
-          setSelectedBranchId((prev) => prev || items[0].id);
+          const requested = params?.branchId;
+          setSelectedBranchId((prev) => prev
+            || (requested && items.some(item => item.id === requested) ? requested : items[0].id));
         }
       })
       .catch((err) => {
@@ -43,7 +45,7 @@ export default function CustomerMapScreen({ go, back, params }) {
         if (isCurrent) setLoadingBranches(false);
       });
     return () => { isCurrent = false; };
-  }, [accessToken]);
+  }, [accessToken, params?.branchId]);
 
   const loadShelves = useCallback(async (branchId, pageNum, append) => {
     if (!accessToken || !branchId) return;

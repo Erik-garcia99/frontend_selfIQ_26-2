@@ -149,6 +149,10 @@ export function ShelfPicker({ branchId, accessToken, elements, links, selectedId
           <Pressable accessibilityRole="button" disabled={disabled} onPress={() => { onClose(); onOpenShelves(); }} style={S.textButton}>
             <Text style={S.link}>Crear un estante</Text>
           </Pressable>
+          {detailRequest?.id ? <Pressable accessibilityRole="button" accessibilityLabel="Elegir productos de este estante"
+            disabled={disabled} onPress={() => { onClose(); onOpenShelves(detailRequest.id); }} style={S.textButton}>
+            <Text style={S.link}>Elegir productos de este estante</Text>
+          </Pressable> : null}
         </View>
       </View>
     </View>
