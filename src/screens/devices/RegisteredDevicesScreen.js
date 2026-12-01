@@ -16,6 +16,17 @@ function GatewayEditor({ gateway }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [updatingWifi, setUpdatingWifi] = useState(false);
+  const [wifiMessage, setWifiMessage] = useState('');
+  async function updateWifi() {
+    if (busy || updatingWifi) return;
+    setUpdatingWifi(true); setError(''); setWifiMessage('');
+    try {
+      await d.mutate('updateDeviceWifi', { gatewayId: gateway.id });
+      setWifiMessage('La Raspberry abrió la actualización durante 10 minutos con la red guardada. Mantén la cámara encendida y actualiza el estado de los nodos para comprobar su reconexión. No necesitas introducir la contraseña ni registrar el dispositivo otra vez.');
+    } catch (failure) { setError(failure.message); }
+    finally { setUpdatingWifi(false); }
+  }
   async function save() {
     if (busy) return;
     setBusy(true); setError(''); setSaved(false);
@@ -30,7 +41,12 @@ function GatewayEditor({ gateway }) {
    <FieldCard label="Nombre del gateway" value={name} editable={!busy} onChangeText={value => { setName(value); setSaved(false); }} />
    <ErrorNotice message={error} />
    {saved && <Info>Nombre guardado.</Info>}
-   <Primary loading={busy} disabled={busy || !name.trim() || name.trim().length > 120 || name.trim() === savedName} onPress={save}>Guardar nombre</Primary>
+   <Primary loading={busy} disabled={busy || updatingWifi || !name.trim() || name.trim().length > 120 || name.trim() === savedName} onPress={save}>Guardar nombre</Primary>
+   <SectionLabel>Recuperar conexión de la cámara</SectionLabel>
+   <Info>Usa la red y contraseña ya guardadas en la Raspberry. Esta acción no agrega dispositivos ni borra su configuración.</Info>
+   <Primary variant="light" loading={updatingWifi} disabled={busy || gateway.online !== true}
+     onPress={updateWifi}>Actualizar Wi-Fi de dispositivos</Primary>
+   {wifiMessage ? <Info>{wifiMessage}</Info> : null}
   </>;
 }
 
