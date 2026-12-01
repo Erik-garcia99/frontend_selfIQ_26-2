@@ -29,13 +29,13 @@ export function ClientBottomNav({ go, active }) {
     </Pressable>)}</View>;
 }
 
-export function Screen({ children, go, active, nav: Nav = BottomNav }) {
-  return <View style={L.screen}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={L.scroll}>{children}</ScrollView>
+export function Screen({ children, go, active, nav: Nav = BottomNav, scrollEnabled = true }) {
+  return <View style={L.screen}><ScrollView scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={L.scroll}>{children}</ScrollView>
     {go && Nav ? <Nav go={go} active={active} /> : null}</View>;
 }
 
-export function ClientScreen({ children, go, active }) {
-  return <Screen go={go} active={active} nav={ClientBottomNav}>{children}</Screen>;
+export function ClientScreen({ children, go, active, scrollEnabled = true }) {
+  return <Screen go={go} active={active} nav={ClientBottomNav} scrollEnabled={scrollEnabled}>{children}</Screen>;
 }
 
 export function AuthScreen({ children }) {

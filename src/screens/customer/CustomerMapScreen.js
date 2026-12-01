@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { ClientScreen, Head, Info, Primary, SectionLabel } from '../../components/layout';
 import { useAuth } from '../../context/AuthContext';
 import { getCustomerBranches, getCustomerShelves } from '../../services/customerService';
 import { colors as C } from '../../theme/colors';
+import PublishedMap from '../../components/maps/PublishedMap';
 
 export default function CustomerMapScreen({ go, back, params }) {
   const { accessToken } = useAuth();
 
   const [branches, setBranches] = useState([]);
-  const [selectedBranchId, setSelectedBranchId] = useState(null);
+  const [selectedBranchId, setSelectedBranchId] = useState(params?.branchId || null);
   const [loadingBranches, setLoadingBranches] = useState(true);
 
   const [shelves, setShelves] = useState([]);
@@ -18,6 +19,8 @@ export default function CustomerMapScreen({ go, back, params }) {
   const [loadingShelves, setLoadingShelves] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [mapGestureActive, setMapGestureActive] = useState(false);
+  const shelfRequest = useRef({ id: 0 });
 
   // Cargar sucursales
   useEffect(() => {
@@ -29,7 +32,9 @@ export default function CustomerMapScreen({ go, back, params }) {
         const items = data.items || [];
         setBranches(items);
         if (items.length > 0) {
-          setSelectedBranchId((prev) => prev || items[0].id);
+          const requested = params?.branchId;
+          setSelectedBranchId((prev) => prev
+            || (requested && items.some(item => item.id === requested) ? requested : items[0].id));
         }
       })
       .catch((err) => {
@@ -40,22 +45,27 @@ export default function CustomerMapScreen({ go, back, params }) {
         if (isCurrent) setLoadingBranches(false);
       });
     return () => { isCurrent = false; };
-  }, [accessToken]);
+  }, [accessToken, params?.branchId]);
 
   const loadShelves = useCallback(async (branchId, pageNum, append) => {
     if (!accessToken || !branchId) return;
+    const request = ++shelfRequest.current.id;
     if (append) setLoadingMore(true); else setLoadingShelves(true);
     setError(null);
     try {
       const data = await getCustomerShelves(accessToken, branchId, { page: pageNum, pageSize: 5 });
+      if (request !== shelfRequest.current.id) return;
       const items = data.items || [];
       setShelves((prev) => (append ? [...prev, ...items] : items));
       setPage(data.page || pageNum);
       setTotalPages(data.total_pages || 1);
     } catch (err) {
+      if (request !== shelfRequest.current.id) return;
       setError(err.message || 'No se pudieron cargar los estantes.');
     } finally {
-      if (append) setLoadingMore(false); else setLoadingShelves(false);
+      if (request === shelfRequest.current.id) {
+        if (append) setLoadingMore(false); else setLoadingShelves(false);
+      }
     }
   }, [accessToken]);
 
@@ -63,6 +73,7 @@ export default function CustomerMapScreen({ go, back, params }) {
   useEffect(() => {
     if (!selectedBranchId) return;
     let isCurrent = true;
+    const requestScope = shelfRequest.current;
     Promise.resolve().then(() => {
       if (!isCurrent) return;
       setShelves([]);
@@ -70,14 +81,14 @@ export default function CustomerMapScreen({ go, back, params }) {
       setTotalPages(1);
       loadShelves(selectedBranchId, 1, false);
     });
-    return () => { isCurrent = false; };
+    return () => { isCurrent = false; requestScope.id++; };
   }, [selectedBranchId, loadShelves]);
 
   const highlightedShelfId = params?.shelfId;
 
   return (
-    <ClientScreen go={go} active="map">
-      <Head back="Volver" onBack={back} big title="Lista de estantes" subtitle="Nombre, ubicación y productos de cada estante" />
+    <ClientScreen go={go} active="map" scrollEnabled={!mapGestureActive}>
+      <Head back="Volver" onBack={back} big title="Mapa y estantes" subtitle="Distribución publicada y lista de ubicaciones" />
 
       {loadingBranches ? (
         <View style={{ marginTop: 16 }}><ActivityIndicator color={C.navy} /></View>
@@ -105,6 +116,9 @@ export default function CustomerMapScreen({ go, back, params }) {
         </View>
       ) : null}
 
+      {selectedBranchId ? <PublishedMap branchId={selectedBranchId} accessToken={accessToken}
+        highlightedShelfId={highlightedShelfId} onGestureActive={setMapGestureActive} /> : null}
+      <SectionLabel>Lista de estantes</SectionLabel>
       {error ? (
         <View style={{ marginTop: 16 }}>
           <Info title="No pudimos cargar" text={error} />

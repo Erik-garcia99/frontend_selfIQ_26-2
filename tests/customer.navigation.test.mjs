@@ -29,6 +29,18 @@ test('la lista del cliente muestra solo nombre, ubicación y conteos', () => {
   assert.ok(!/channel|gpio|nodeId/i.test(content), 'La vista del cliente no debe exponer configuración técnica');
 });
 
+test('Ver en el mapa conserva la sucursal y avisa si el estante no está colocado', () => {
+  const search = fs.readFileSync(new URL('../src/screens/customer/CustomerSearchScreen.js', import.meta.url), 'utf8');
+  assert.ok(search.includes('Ver en el mapa'));
+  assert.ok(search.includes("go('map', { shelfId: p.shelf_id, branchId: selectedBranchId })"));
+  const map = fs.readFileSync(new URL('../src/screens/customer/CustomerMapScreen.js', import.meta.url), 'utf8');
+  assert.ok(map.includes('useState(params?.branchId || null)'));
+  assert.ok(map.includes('? requested : items[0].id'), 'La sucursal solicitada prevalece si está autorizada');
+  const published = fs.readFileSync(new URL('../src/components/maps/PublishedMap.js', import.meta.url), 'utf8');
+  assert.ok(published.includes('Este estante no está en el plano'));
+  assert.ok(published.includes('!highlighted'), 'Sin vínculo no se resalta otra figura');
+});
+
 test('Aislamiento de rutas: cliente no puede saltar a pantallas de staff', () => {
   const customerScreens = ['home', 'search', 'map', 'purchases', 'profile'];
   const staffScreens = ['tokens', 'approve', 'branch', 'gateway', 'devices', 'calibration', 'panel'];
