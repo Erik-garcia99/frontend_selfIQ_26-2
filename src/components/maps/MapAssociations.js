@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Info, Primary } from '../layout';
 import { deviceAdapter } from '../../services/deviceAdapter';
 import { colors as C } from '../../theme/colors';
 
 // Solo reconoce estantes existentes. No crea productos ni modifica hardware.
-export default function MapAssociations({ branchId, accessToken, elements, links, selectedId, onAssign, onOpenShelves, disabled = false }) {
+export default function MapAssociations({ branchId, accessToken, elements, links, selectedId, onAssign,
+  onOpenShelves, pickerTarget, onOpenPicker, onClosePicker, disabled = false }) {
   const [state, setState] = useState({ loading: true, shelves: [], error: '' });
   const [attempt, setAttempt] = useState(0);
-  const [choice, setChoice] = useState(null);
-  const [detail, setDetail] = useState(null);
-  const [detailError, setDetailError] = useState('');
   useEffect(() => {
     let active = true;
     deviceAdapter.listShelves({ branchId, accessToken }).then(shelves => {
@@ -20,57 +18,163 @@ export default function MapAssociations({ branchId, accessToken, elements, links
     });
     return () => { active = false; };
   }, [branchId, accessToken, attempt]);
-  useEffect(() => {
-    if (!choice) return;
-    let active = true;
-    deviceAdapter.readShelf({ branchId, accessToken, shelfId: choice }).then(value => {
-      if (active) setDetail(value);
-    }).catch(error => { if (active) setDetailError(error.message || 'El estante ya no está disponible.'); });
-    return () => { active = false; };
-  }, [branchId, accessToken, choice]);
   const refresh = () => {
     setState(previous => ({ ...previous, loading: true, error: '' }));
-    setChoice(null); setDetail(null); setDetailError(''); setAttempt(value => value + 1);
+    setAttempt(value => value + 1);
   };
   const selected = elements.find(element => element.id === selectedId);
   const link = links.find(item => item.element_id === selectedId);
+  const shelf = state.shelves.find(item => item.id === link?.shelf_id);
   const placed = new Set(links.map(item => item.shelf_id));
   const missing = !state.loading && !state.error ? links.filter(item => !state.shelves.some(shelf => shelf.id === item.shelf_id)) : [];
-  return <View style={{ gap: 12 }}>
-    <Text style={{ color: C.navy, fontWeight: '700', fontSize: 17 }}>Asociar estantes</Text>
-    <Info>Selecciona una figura del mapa y el estante que representa. Paredes, puertas y otras referencias pueden quedarse sin estante. No se cambian sus productos, cámara ni luces.</Info>
-    {state.loading ? <ActivityIndicator color={C.navy} /> : state.error ? <Info>{state.error}</Info> : <>
-      {missing.map(item => <Info key={item.element_id} title="Asociación no disponible">
-        {elements.find(element => element.id === item.element_id)?.label || 'Una figura'} apunta a un estante que ya no está disponible. Selecciona esa figura y quita o cambia su asociación.
-      </Info>)}
-      <Text style={{ color: C.muted }}>Estantes activos sin colocar: {state.shelves.filter(shelf => !placed.has(shelf.id)).length}</Text>
-      {!state.shelves.length ? <Info>No hay estantes activos. Puedes guardar el borrador, pero para publicar necesitas asociar al menos uno.</Info> : null}
-      {!selected ? <Info>Selecciona una figura del dibujo o de la lista para asociarla.</Info> : <>
-        <Text style={{ color: C.navy }}>Figura: {selected.label || 'Sin nombre'}</Text>
-        <Text style={{ color: C.muted }}>Estante: {link ? state.shelves.find(shelf => shelf.id === link.shelf_id)?.name || 'No disponible' : 'Sin asociación (referencia visual)'}</Text>
-        {link ? <Primary variant="light" disabled={disabled} onPress={() => { onAssign(null); setChoice(null); setDetail(null); }}>Dejar figura sin estante</Primary> : null}
-        {state.shelves.map(shelf => {
-          const other = links.find(item => item.shelf_id === shelf.id && item.element_id !== selectedId);
-          return <View key={shelf.id} style={{ gap: 4 }}>
-            <Text style={{ color: C.navy, fontWeight: '700' }}>{shelf.name}</Text>
-            <Text style={{ color: C.muted }}>{shelf.location || 'Sin referencia de ubicación'} · {shelf.productCount} productos previstos · {shelf.lightCount} luces{ shelf.cameraName ? ` · Cámara: ${shelf.cameraName}` : ''}</Text>
-            {other ? <Text style={{ color: C.muted }}>Ya colocado en {elements.find(element => element.id === other.element_id)?.label || 'otra figura'}</Text>
-              : <Primary variant="light" disabled={disabled} onPress={() => {
-                if (choice === shelf.id) return;
-                setDetail(null); setDetailError(''); setChoice(shelf.id);
-              }}>Revisar {shelf.name}</Primary>}
-          </View>;
-        })}
-      </>}
-      {choice ? detailError ? <Info>{detailError}</Info> : !detail ? <ActivityIndicator color={C.navy} /> : <View style={{ gap: 8 }}>
-        <Text style={{ color: C.navy, fontWeight: '700' }}>{detail.name}</Text>
-        <Text style={{ color: C.muted }}>Productos previstos: {detail.products?.map(product => `${product.name}${product.active === false ? ' (inactivo)' : ''}`).join(', ') || 'Ninguno'}</Text>
-        <Text style={{ color: C.muted }}>Cámara: {detail.cameraName || 'Sin cámara asociada'}</Text>
-        <Text style={{ color: C.muted }}>Luces: {detail.lights?.map(light => `${light.name}${light.products?.length ? ` (${light.products.map(product => product.name).join(', ')})` : ''}`).join(', ') || 'Sin luces asociadas'}</Text>
-        <Primary disabled={disabled} onPress={() => { onAssign(choice); setChoice(null); setDetail(null); }}>Asociar este estante a la figura</Primary>
-      </View> : null}
+  return <View style={S.summary}>
+    {!selected ? <>
+      <Text style={S.title}>Toca una figura del mapa</Text>
+      <Text style={S.copy}>Después elige el estante que va en ese lugar.</Text>
+    </> : <>
+      <Text style={S.eyebrow}>FIGURA SELECCIONADA</Text>
+      <Text style={S.title}>{selected.label || 'Figura sin nombre'}</Text>
+      {state.loading ? <ActivityIndicator color={C.navy} />
+        : state.error ? <Text style={S.warning}>{state.error}</Text>
+        : <Text accessibilityLiveRegion="polite" style={shelf ? S.assigned : S.copy}>
+          {shelf ? `✓ ${shelf.name}` : link ? 'El estante elegido ya no está disponible' : 'Todavía sin estante'}
+        </Text>}
+      <Primary disabled={disabled} onPress={() => onOpenPicker(selectedId)}>
+        {link ? 'Cambiar estante' : 'Elegir estante'}
+      </Primary>
+      {!link ? <Text style={S.copy}>¿Es una pared, puerta u otra referencia? Puedes dejarla sin estante.</Text> : null}
     </>}
-    <Primary variant="light" disabled={state.loading || disabled} onPress={refresh}>Actualizar lista de estantes</Primary>
-    <Primary variant="light" disabled={disabled} onPress={onOpenShelves}>Abrir Estantes</Primary>
+    {!state.loading && !state.error ? <Text style={S.copy}>
+      {state.shelves.filter(item => !placed.has(item.id)).length} estantes por colocar
+      {missing.length ? ` · ${missing.length} asociaciones por corregir` : ''}
+    </Text> : null}
+    {selected && pickerTarget === selectedId ? <ShelfPicker key={selectedId}
+      branchId={branchId} accessToken={accessToken} elements={elements} links={links}
+      selectedId={selectedId} state={state} onAssign={onAssign} onClose={onClosePicker}
+      onRefresh={refresh} onOpenShelves={onOpenShelves} disabled={disabled} /> : null}
   </View>;
 }
+
+// Una elección coloca el estante. El contenido es una consulta opcional.
+export function ShelfPicker({ branchId, accessToken, elements, links, selectedId, state,
+  onAssign, onClose, onRefresh, onOpenShelves, disabled = false }) {
+  const [query, setQuery] = useState('');
+  const [detailRequest, setDetailRequest] = useState(null);
+  const [detail, setDetail] = useState({ loading: false, data: null, error: '' });
+  const selected = elements.find(element => element.id === selectedId);
+  useEffect(() => {
+    if (!detailRequest) return;
+    let active = true;
+    deviceAdapter.readShelf({ branchId, accessToken, shelfId: detailRequest.id }).then(data => {
+      if (active) setDetail({ loading: false, data, error: '' });
+    }).catch(error => {
+      if (active) setDetail({ loading: false, data: null, error: error.message || 'No se pudo cargar el contenido.' });
+    });
+    return () => { active = false; };
+  }, [branchId, accessToken, detailRequest]);
+  const choose = shelfId => {
+    if (disabled || !selected) return;
+    if (shelfId && (state.loading || state.error
+      || links.some(link => link.shelf_id === shelfId && link.element_id !== selectedId))) return;
+    if (onAssign(shelfId) !== false) onClose();
+  };
+  const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const needle = normalize(query.trim());
+  const filtered = state.shelves.filter(shelf => normalize(`${shelf.name} ${shelf.location || ''}`).includes(needle));
+  const showDetail = id => {
+    if (disabled) return;
+    if (detailRequest?.id === id && !detail.error) { setDetailRequest(null); return; }
+    setDetail({ loading: true, data: null, error: '' });
+    setDetailRequest({ id });
+  };
+  return <Modal transparent animationType="slide" visible onRequestClose={onClose}>
+    <View style={S.overlay}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Cerrar selección de estante"
+        onPress={onClose} style={StyleSheet.absoluteFill} />
+      <View style={S.sheet} accessibilityViewIsModal>
+        <View style={S.heading}>
+          <View style={{ flex: 1 }}>
+            <Text style={S.title}>¿Qué estante va aquí?</Text>
+            <Text style={S.copy}>{selected?.label || 'Figura seleccionada'}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar selector"
+            onPress={onClose} style={S.iconButton}><Text style={S.close}>×</Text></Pressable>
+        </View>
+        <TextInput accessibilityLabel="Buscar estante" placeholder="Buscar por nombre o ubicación"
+          placeholderTextColor={C.muted} value={query} onChangeText={setQuery}
+          autoCorrect={false} autoCapitalize="none" editable={!disabled} style={S.search} />
+        <ScrollView style={S.list} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
+          {state.loading ? <ActivityIndicator color={C.navy} /> : state.error ? <Info>{state.error}</Info>
+            : !state.shelves.length ? <Info>No hay estantes disponibles. Crea uno en Estantes para colocarlo aquí.</Info>
+            : !filtered.length ? <Text style={S.copy}>No encontramos ese estante. Prueba otro nombre.</Text>
+            : filtered.map(shelf => {
+              const used = links.find(link => link.shelf_id === shelf.id && link.element_id !== selectedId);
+              const current = links.some(link => link.shelf_id === shelf.id && link.element_id === selectedId);
+              return <View key={shelf.id} style={[S.row, current && S.currentRow]}>
+                <View style={S.heading}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Elegir ${shelf.name}`}
+                    accessibilityState={{ disabled: disabled || Boolean(used), selected: current }}
+                    disabled={disabled || Boolean(used)} onPress={() => choose(shelf.id)} style={S.shelfButton}>
+                    <Text style={S.shelfName}>{shelf.name}</Text>
+                    {shelf.location ? <Text style={S.copy}>{shelf.location}</Text> : null}
+                    <Text style={current ? S.assigned : S.copy}>{used
+                      ? `Ya está en ${elements.find(element => element.id === used.element_id)?.label || 'otra figura'}`
+                      : current ? '✓ Elegido para esta figura' : 'Toca para colocarlo aquí'}</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Ver contenido de ${shelf.name}`}
+                    disabled={disabled} onPress={() => showDetail(shelf.id)} style={S.iconButton}>
+                    <Text style={S.detailIcon}>ⓘ</Text>
+                  </Pressable>
+                </View>
+                {detailRequest?.id === shelf.id ? <View style={S.detail}>
+                  {detail.loading ? <ActivityIndicator color={C.navy} /> : detail.error
+                    ? <><Text style={S.warning}>{detail.error}</Text><Primary variant="light" onPress={() => showDetail(shelf.id)}>Reintentar contenido</Primary></>
+                    : <>
+                      <Text style={S.copy}>Productos: {detail.data?.products?.map(product => `${product.name}${product.active === false ? ' (inactivo)' : ''}`).join(', ') || 'Ninguno'}</Text>
+                      <Text style={S.copy}>Cámara: {detail.data?.cameraName || 'Sin cámara'}</Text>
+                      <Text style={S.copy}>Luces: {detail.data?.lights?.map(light => `${light.name}${light.products?.length ? ` (${light.products.map(product => product.name).join(', ')})` : ''}`).join(', ') || 'Sin luces'}</Text>
+                    </>}
+                </View> : null}
+              </View>;
+            })}
+          <Primary variant="light" disabled={disabled} onPress={() => choose(null)}>Dejar sin estante</Primary>
+          <Text style={S.copy}>Solo cambia la ubicación en el mapa. No se borra ningún estante ni se cambian productos o equipos.</Text>
+        </ScrollView>
+        <View style={S.heading}>
+          <Pressable accessibilityRole="button" disabled={disabled || state.loading} onPress={() => {
+            setDetailRequest(null); setDetail({ loading: false, data: null, error: '' }); onRefresh();
+          }} style={S.textButton}>
+            <Text style={S.link}>Actualizar lista</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={() => { onClose(); onOpenShelves(); }} style={S.textButton}>
+            <Text style={S.link}>Crear un estante</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+
+const S = StyleSheet.create({
+  summary: { gap: 10, backgroundColor: C.field, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: C.border },
+  title: { color: C.navy, fontWeight: '700', fontSize: 19 },
+  eyebrow: { color: C.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 },
+  copy: { color: C.muted, fontSize: 14, lineHeight: 20 },
+  assigned: { color: '#006b65', fontSize: 15, fontWeight: '700' },
+  warning: { color: C.danger, fontSize: 14, lineHeight: 20 },
+  overlay: { flex: 1, backgroundColor: C.overlay, justifyContent: 'flex-end' },
+  sheet: { backgroundColor: C.field, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 28, gap: 14, maxHeight: '90%' },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  close: { color: C.navy, fontSize: 30 },
+  detailIcon: { color: C.link, fontSize: 24 },
+  search: { minHeight: 48, borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 12, fontSize: 16, color: C.navy },
+  list: { flexShrink: 1, maxHeight: 360 },
+  row: { borderWidth: 1, borderColor: C.border, borderRadius: 12, overflow: 'hidden' },
+  currentRow: { borderColor: '#006b65', backgroundColor: '#eef8f5' },
+  shelfButton: { flex: 1, minHeight: 64, padding: 12, gap: 3 },
+  shelfName: { color: C.navy, fontSize: 16, fontWeight: '700' },
+  detail: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: C.border },
+  textButton: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+  link: { color: C.link, fontSize: 14, fontWeight: '700' },
+});

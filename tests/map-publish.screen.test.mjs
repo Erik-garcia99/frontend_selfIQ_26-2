@@ -13,6 +13,8 @@ const require = createRequire(import.meta.url);
 const expoRequire = createRequire(require.resolve('expo/package.json'));
 const { transformSync } = expoRequire('@babel/core');
 const wrap = ({ children }) => React.createElement('div', null, children);
+const Touch = ({ children, disabled }) => React.createElement('button', { disabled }, children);
+const Input = ({ value }) => React.createElement('input', { value, readOnly: true });
 const ui = {
   Info: ({ title, children }) => React.createElement('section', null, title, children),
   Primary: ({ children }) => React.createElement('button', null, children),
@@ -42,11 +44,17 @@ function harness(path, props, replacements, exportName = 'default') {
   const modules = {
     react: hooks,
     'react-native': { View: wrap, Text: wrap, ActivityIndicator: wrap,
+      Modal: wrap, ScrollView: wrap, Pressable: Touch, TextInput: Input,
+      StyleSheet: { create: styles => styles, absoluteFill: {} },
       AppState: { addEventListener: (_event, handler) => {
         listeners.add(handler); return { remove: () => listeners.delete(handler) };
       } } },
     '../layout': ui,
     '../../theme/colors': { colors: {} },
+    '../../services/deviceAdapter': { deviceAdapter: {
+      listShelves: () => assert.fail('Consulta de lista no esperada'),
+      readShelf: () => assert.fail('Consulta de contenido no esperada'),
+    } },
     './MapViewport': Preview,
     ...replacements,
   };
@@ -58,7 +66,7 @@ function harness(path, props, replacements, exportName = 'default') {
   });
   mod._compile(code, filename);
   return {
-    props, listeners,
+    props, listeners, exports: mod.exports,
     render() {
       cursor = 0; const tree = mod.exports[exportName](props);
       while (pending.length) pending.shift()();
@@ -81,6 +89,7 @@ function find(tree, type, predicate = () => true) {
 const button = (screen, text) => find(screen.render(), ui.Primary,
   props => React.Children.toArray(props.children).join('') === text);
 const html = screen => renderToStaticMarkup(screen.render());
+const touch = (screen, label) => find(screen.render(), Touch, props => props.accessibilityLabel === label);
 const document = { schema_version: 1, width: 100, height: 80, elements: [
   { id: 'figure', kind: 'rectangle', x: 20, y: 20, width: 20, height: 10 },
 ] };
@@ -155,30 +164,33 @@ test('lector actualiza al volver a la app y descarta respuestas tras desmontar',
   assert.doesNotMatch(html(screen), /99/);
 });
 
-test('asociador consulta lista y un único detalle bajo demanda, reconoce productos/cámara/luces y no escribe hardware', async () => {
+test('elegir estante es un solo toque; consultar productos/cámara/luces es opcional y no escribe hardware', async () => {
   const reads = [], assignments = [];
   const shelf = { id: 'shelf', name: 'Estante A', productCount: 1, lightCount: 1, cameraName: 'Cámara A' };
+  let closed = 0;
   const screen = harness('../src/components/maps/MapAssociations.js', {
     branchId: 'branch', accessToken: 'token', elements: document.elements, links: [], selectedId: 'figure',
-    onAssign: id => assignments.push(id), onOpenShelves() {},
+    state: { loading: false, error: '', shelves: [shelf] },
+    onAssign: id => assignments.push(id), onOpenShelves() {}, onClose: () => closed++, onRefresh() {},
   }, { '../../services/deviceAdapter': { deviceAdapter: {
-    listShelves: async () => { reads.push('list'); return [shelf]; },
     readShelf: async () => {
       reads.push('detail'); return { ...shelf, products: [{ name: 'Arroz' }],
         lights: [{ name: 'Luz A', products: [{ name: 'Arroz' }] }] };
     },
-  } } });
-  screen.render(); await tick();
-  assert.deepEqual(reads, ['list']);
-  button(screen, 'Revisar Estante A').onPress();
+  } } }, 'ShelfPicker');
+  screen.render();
+  assert.deepEqual(reads, []);
+  assert.doesNotMatch(html(screen), /Arroz|Cámara A|Luz A/);
+  touch(screen, 'Ver contenido de Estante A').onPress();
   screen.render(); await tick();
   assert.match(html(screen), /Arroz/);
   assert.match(html(screen), /Cámara A/);
   assert.match(html(screen), /Luz A/);
-  button(screen, 'Revisar Estante A').onPress();
-  assert.deepEqual(reads, ['list', 'detail']);
-  button(screen, 'Asociar este estante a la figura').onPress();
+  touch(screen, 'Ver contenido de Estante A').onPress();
+  assert.deepEqual(reads, ['detail']);
+  touch(screen, 'Elegir Estante A').onPress();
   assert.deepEqual(assignments, ['shelf']);
+  assert.equal(closed, 1);
   screen.unmount();
 });
 
@@ -187,13 +199,88 @@ test('asociador advierte referencias retiradas y no permite elegir un estante ya
     branchId: 'branch', accessToken: 'token', selectedId: 'figure',
     elements: [...document.elements, { ...document.elements[0], id: 'other', label: 'Otra figura' }],
     links: [{ element_id: 'figure', shelf_id: 'removed' }, { element_id: 'other', shelf_id: 'shelf' }],
-    onAssign() {}, onOpenShelves() {},
+    onAssign() {}, onOpenShelves() {}, onOpenPicker() {}, onClosePicker() {},
   }, { '../../services/deviceAdapter': { deviceAdapter: { listShelves: async () =>
     [{ id: 'shelf', name: 'Estante A', productCount: 0, lightCount: 0 }] } } });
   screen.render(); await tick();
-  assert.match(html(screen), /Asociación no disponible/);
-  assert.match(html(screen), /Ya colocado en Otra figura/);
-  assert.equal(button(screen, 'Revisar Estante A'), null);
-  assert.notEqual(button(screen, 'Dejar figura sin estante'), null);
+  assert.match(html(screen), /ya no está disponible/);
+  assert.match(html(screen), /asociaciones por corregir/);
+  assert.notEqual(button(screen, 'Cambiar estante'), null);
+  assert.doesNotMatch(html(screen), /Cámara|Luces|Productos/);
+  screen.unmount();
+});
+
+test('selector busca por nombre/ubicación sin consultas y señala estantes ya colocados', () => {
+  const assignments = [];
+  const props = {
+    branchId: 'branch', accessToken: 'token', selectedId: 'figure',
+    elements: [...document.elements, { ...document.elements[0], id: 'other', label: 'Otra figura' }],
+    links: [{ element_id: 'other', shelf_id: 'used' }],
+    state: { loading: false, error: '', shelves: [
+      { id: 'free', name: 'Refrigeración', location: 'Pasillo norte' },
+      { id: 'used', name: 'Estante ocupado', location: 'Entrada' },
+    ] },
+    onAssign: id => assignments.push(id), onClose() {}, onOpenShelves() {}, onRefresh() {},
+  };
+  const screen = harness('../src/components/maps/MapAssociations.js', props, {}, 'ShelfPicker');
+  assert.match(html(screen), /Ya está en Otra figura/);
+  const used = touch(screen, 'Elegir Estante ocupado');
+  assert.equal(used.disabled, true);
+  used.onPress();
+  assert.deepEqual(assignments, []);
+  find(screen.render(), Input).onChangeText('refrigeracion');
+  assert.notEqual(touch(screen, 'Elegir Refrigeración'), null);
+  assert.equal(touch(screen, 'Elegir Estante ocupado'), null);
+  find(screen.render(), Input).onChangeText('norte');
+  assert.notEqual(touch(screen, 'Elegir Refrigeración'), null);
+  touch(screen, 'Elegir Refrigeración').onPress();
+  assert.deepEqual(assignments, ['free']);
+  find(screen.render(), Input).onChangeText('inexistente');
+  assert.match(html(screen), /No encontramos ese estante/);
+  screen.unmount();
+});
+
+test('cancelar selector no cambia vínculos; dejar sin estante es explícito y no borra el estante', () => {
+  const assignments = [];
+  let closed = 0;
+  const screen = harness('../src/components/maps/MapAssociations.js', {
+    branchId: 'branch', accessToken: 'token', selectedId: 'figure', elements: document.elements,
+    links: [{ element_id: 'figure', shelf_id: 'shelf' }],
+    state: { loading: false, error: '', shelves: [{ id: 'shelf', name: 'Estante A' }] },
+    onAssign: id => assignments.push(id), onClose: () => closed++, onRefresh() {}, onOpenShelves() {},
+  }, {}, 'ShelfPicker');
+  touch(screen, 'Cerrar selector').onPress();
+  assert.equal(closed, 1);
+  assert.deepEqual(assignments, []);
+  assert.equal(touch(screen, 'Elegir Estante A').accessibilityState.selected, true);
+  button(screen, 'Dejar sin estante').onPress();
+  assert.deepEqual(assignments, [null]);
+  assert.equal(closed, 2);
+  screen.props.disabled = true;
+  touch(screen, 'Elegir Estante A').onPress();
+  button(screen, 'Dejar sin estante').onPress();
+  assert.deepEqual(assignments, [null]);
+  screen.unmount();
+});
+
+test('cambiar de figura no vuelve a cargar lista y muestra la asociación existente sin abrir el selector', async () => {
+  let reads = 0, opened = null;
+  const screen = harness('../src/components/maps/MapAssociations.js', {
+    branchId: 'branch', accessToken: 'token', selectedId: 'figure',
+    elements: [...document.elements, { ...document.elements[0], id: 'other' }],
+    links: [{ element_id: 'figure', shelf_id: 'shelf' }],
+    onOpenPicker: id => { opened = id; }, onClosePicker() {}, onAssign() {}, onOpenShelves() {},
+  }, { '../../services/deviceAdapter': { deviceAdapter: {
+    listShelves: async () => { reads++; return [{ id: 'shelf', name: 'Estante A' }]; },
+  } } });
+  screen.render(); await tick();
+  assert.match(html(screen), /✓ Estante A/);
+  button(screen, 'Cambiar estante').onPress();
+  assert.equal(opened, 'figure');
+  assert.equal(find(screen.render(), screen.exports.ShelfPicker), null);
+  screen.props.selectedId = 'other';
+  screen.render(); await tick();
+  assert.equal(reads, 1);
+  assert.match(html(screen), /Todavía sin estante/);
   screen.unmount();
 });

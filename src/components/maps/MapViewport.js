@@ -24,10 +24,11 @@ export default function MapViewport(props) {
 
 export function MapViewportContent({ document, onGestureActive, selectedElementId,
   onSelectElement, onMoveElement, onResizeElement, onAddElement, onRotateElement,
-  rotationError = '', mode = 'pan', disabled = false }) {
+  rotationError = '', mode = 'pan', disabled = false, compact = false, children }) {
   const [viewport, setViewport] = useState({ width: 0, height: 320 });
   const [camera, setCamera] = useState(FIT);
   const [localSelectedId, setLocalSelectedId] = useState(null);
+  const [showFigureList, setShowFigureList] = useState(false);
   const selectedId = selectedElementId === undefined ? localSelectedId : selectedElementId;
   const cameraRef = useRef(FIT);
   const gesture = useRef(null);
@@ -162,8 +163,8 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
   }
 
   return <View style={styles.card}>
-    <Text accessibilityRole="header" style={styles.title}>{editing ? 'Editor del mapa' : 'Vista previa del mapa'}</Text>
-    <Text style={styles.copy}>Vista desde arriba · sin escala real. La cuadrícula solo sirve de orientación.</Text>
+    <Text accessibilityRole="header" style={styles.title}>{compact ? 'Toca una figura para elegir su estante' : editing ? 'Editor del mapa' : 'Vista previa del mapa'}</Text>
+    {!compact ? <Text style={styles.copy}>Vista desde arriba · sin escala real. La cuadrícula solo sirve de orientación.</Text> : null}
     {onAddElement ? <MapPalette disabled={disabled || !ready || document.elements.length >= MAX_MAP_ELEMENTS}
       onAdd={onAddElement} onDrop={drop} onGestureActive={onGestureActive} /> : null}
     <View ref={viewportRef} collapsable={false} style={styles.viewport} onLayout={event => {
@@ -179,6 +180,7 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
       </View> : <Text style={styles.copy}>Preparando el área…</Text>}
       <View style={StyleSheet.absoluteFill} accessible={false} {...responder.panHandlers} />
     </View>
+    {children}
     {selected && onRotateElement && mode !== 'review' ? <View style={{ gap: 8 }}>
       <Text style={styles.title}>Orientación de {mapElementLabel(selected)}</Text>
       <View style={styles.controls}>
@@ -197,18 +199,22 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
         onPress={() => update(zoomMap(document, viewport, cameraRef.current, 1.5))}>+</MapControl>
       <MapControl label="Ajustar mapa a pantalla" disabled={!ready} onPress={() => update(FIT)}>Ajustar a pantalla</MapControl>
     </View>
-    <Text accessibilityLiveRegion="polite" style={styles.copy}>Acercamiento: {Math.round(camera.zoom * 100)} %</Text>
-    <View style={styles.controls}>
+    {!compact ? <Text accessibilityLiveRegion="polite" style={styles.copy}>Acercamiento: {Math.round(camera.zoom * 100)} %</Text> : null}
+    {!compact ? <View style={styles.controls}>
       {[['←', 'izquierda', -60, 0], ['↑', 'arriba', 0, -60], ['↓', 'abajo', 0, 60], ['→', 'derecha', 60, 0]].map(([icon, label, dx, dy]) =>
         <MapControl key={label} label={`Mover vista hacia ${label}`} disabled={!ready || camera.zoom <= 1}
           onPress={() => update({ ...cameraRef.current, x: cameraRef.current.x - dx, y: cameraRef.current.y - dy })}>{icon}</MapControl>)}
-    </View>
-    <Text style={styles.copy}>{editing && mode === 'move'
+    </View> : null}
+    {!compact ? <Text style={styles.copy}>{editing && mode === 'move'
       ? 'Selecciona una figura y arrastra uno de sus puntos verdes: hacia afuera agranda y hacia adentro reduce. Arrastra el centro para moverla. Dos dedos siempre acercan o alejan el mapa.'
-      : 'Pellizca para acercar y arrastra dentro del recuadro. Para recorrer la pantalla, desliza fuera del mapa. También puedes usar los botones.'}</Text>
+      : 'Pellizca para acercar y arrastra dentro del recuadro. Para recorrer la pantalla, desliza fuera del mapa. También puedes usar los botones.'}</Text> : null}
+    {compact && document.elements.length ? <MapControl
+      label={showFigureList ? 'Ocultar lista de figuras' : 'Elegir figura desde una lista'}
+      onPress={() => setShowFigureList(value => !value)}>{showFigureList ? 'Ocultar lista de figuras' : 'Elegir figura desde una lista'}</MapControl> : null}
     {!document.elements.length ? <Text style={styles.copy}>{editing
       ? 'El área está lista. Elige una figura en la paleta para empezar.'
       : 'El área está lista. Aún no hay figuras.'}</Text> : <>
+      {!compact || showFigureList ? <>
       <Text style={styles.title}>{editing ? 'Figuras del borrador' : 'Figuras del mapa'}</Text>
       {document.elements.map(element => <Pressable key={element.id} accessibilityRole="button"
         accessibilityState={{ selected: element.id === selectedId }}
@@ -216,8 +222,9 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
         style={[styles.item, element.id === selectedId && styles.selected]}>
         <Text style={styles.controlText}>{mapElementLabel(element)}</Text>
       </Pressable>)}
+      </> : null}
     </>}
-    {selected ? <Text accessibilityLiveRegion="polite" style={styles.copy}>
+    {selected && !compact ? <Text accessibilityLiveRegion="polite" style={styles.copy}>
       Seleccionado: {mapElementLabel(selected)} · {mapKindLabels[selected.kind]}.
     </Text> : null}
   </View>;

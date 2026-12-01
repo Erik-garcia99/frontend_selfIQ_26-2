@@ -38,6 +38,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   const [removeId, setRemoveId] = useState(null);
   const [canvasRevision, setCanvasRevision] = useState(0);
   const [confirmPublish, setConfirmPublish] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState(null);
   const saving = useRef(false);
   const mounted = useRef(true);
   const gestureGroup = useRef(null);
@@ -97,7 +98,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     const run = () => {
       setSaved(null); setHistory(editorHistory({ fields: null, elements: [], links: [] }));
       setError(''); setMessage(''); setConflict(false);
-      setSelectedId(null); setRemoveId(null); setConfirmPublish(false);
+      setSelectedId(null); setRemoveId(null); setConfirmPublish(false); setPickerTarget(null);
       setAttempt(value => value + 1);
     };
     if (!dirty) return run();
@@ -204,11 +205,22 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   }
 
   function assignShelf(shelfId) {
-    if (saving.current || mode !== 'associate' || !selected) return;
+    if (saving.current || mode !== 'associate' || !selected) return false;
     try {
       const nextLinks = associateMapShelf(currentLinks, selected.id, shelfId);
       edit(previous => ({ ...previous, links: nextLinks }));
-    } catch (failure) { setError(failure.message); }
+      return true;
+    } catch (failure) { setError(failure.message); return false; }
+  }
+
+  function selectElement(id) {
+    setSelectedId(id); setRemoveId(null);
+    if (mode === 'associate') setPickerTarget(id);
+  }
+
+  function changeMode(next) {
+    if (saving.current) return;
+    setMode(next); setRemoveId(null); setConfirmPublish(false); setPickerTarget(null);
   }
 
   async function publish() {
@@ -245,23 +257,34 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
           <View style={{ flex: 1 }}><Primary variant="light" disabled={busy || mapGestureActive || !history.future.length || mode === 'review'}
             onPress={() => travel('redo')}>Rehacer</Primary></View>
         </View>
+        {mode === 'associate' ? <View style={{ gap: 8 }}>
+          <Text style={{ color: C.navy, fontWeight: '700', fontSize: 19 }}>Coloca tus estantes</Text>
+          <Primary variant="light" disabled={busy} onPress={() => changeMode('move')}>Volver a dibujar</Primary>
+        </View> : <>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1 }}><Primary variant={mode === 'move' ? 'dark' : 'light'} disabled={busy}
-            onPress={() => setMode('move')}>Mover figuras</Primary></View>
+            onPress={() => changeMode('move')}>Mover figuras</Primary></View>
           <View style={{ flex: 1 }}><Primary variant={mode === 'pan' ? 'dark' : 'light'} disabled={busy}
-            onPress={() => setMode('pan')}>Recorrer mapa</Primary></View>
+            onPress={() => changeMode('pan')}>Recorrer mapa</Primary></View>
         </View>
         <Primary variant="light" disabled={busy || !preview.document} onPress={() => {
-          setMode(mode === 'review' ? 'move' : 'review'); setRemoveId(null);
+          changeMode(mode === 'review' ? 'move' : 'review');
         }}>{mode === 'review' ? 'Volver a dibujar' : 'Revisar distribución'}</Primary>
         <Primary variant={mode === 'associate' ? 'dark' : 'light'} disabled={busy || !preview.document}
-          onPress={() => { setMode('associate'); setRemoveId(null); setConfirmPublish(false); }}>Asociar y publicar</Primary>
+          onPress={() => changeMode('associate')}>Asociar y publicar</Primary>
+        </>}
         {mode === 'review' ? <Info>Vista de revisión: puedes recorrer y seleccionar figuras, pero no modificarlas. Sigue siendo un borrador privado.</Info> : null}
         {preview.document ? <MapViewport document={preview.document} onGestureActive={gestureActive}
-          selectedElementId={selectedId} onSelectElement={id => { setSelectedId(id); setRemoveId(null); }} onMoveElement={moveElement}
+          selectedElementId={selectedId} onSelectElement={selectElement} onMoveElement={moveElement}
           onResizeElement={resizeElement} onAddElement={canDraw ? addElement : undefined}
           onRotateElement={canDraw ? rotateElement : undefined} rotationError={error}
-          mode={mode === 'associate' ? 'review' : mode} disabled={busy} resetKey={canvasRevision} />
+          mode={mode === 'associate' ? 'review' : mode} disabled={busy} resetKey={canvasRevision}
+          compact={mode === 'associate'}>
+          {mode === 'associate' ? <MapAssociations key={branchId} branchId={branchId} accessToken={accessToken}
+            elements={elements} links={currentLinks} selectedId={selectedId} onAssign={assignShelf}
+            pickerTarget={pickerTarget} onOpenPicker={setPickerTarget} onClosePicker={() => setPickerTarget(null)}
+            onOpenShelves={() => leave('shelves')} disabled={busy} /> : null}
+        </MapViewport>
           : <Info title="Revisa el tamaño del área o de la figura">{preview.error}</Info>}
         {selected && canDraw ? <>
           <Text style={{ color: C.navy, fontWeight: '700' }}>Ajustar figura seleccionada</Text>
@@ -286,13 +309,11 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
           <Primary variant="light" disabled={busy} onPress={() => setRemoveId(null)}>Conservar figura</Primary>
         </Info> : null}
         {mode === 'associate' ? <>
-          <MapAssociations key={`${branchId}:${selectedId || 'none'}`} branchId={branchId} accessToken={accessToken}
-            elements={elements} links={currentLinks} selectedId={selectedId} onAssign={assignShelf}
-            onOpenShelves={() => leave('shelves')} disabled={busy} />
-          <Text style={{ color: C.muted }}>Versión publicada: {saved.published_version || 0}. Guardar borrador no cambia esa publicación.</Text>
-          {saved.invalid_element_ids?.length ? <Info>La versión guardada tiene asociaciones no disponibles. Revisa la lista, quítalas o cámbialas y guarda antes de publicar.</Info> : null}
-          {dirty ? <Info>Guarda el borrador con sus asociaciones antes de publicar.</Info> : null}
-          {!currentLinks.length ? <Info>Publicar requiere al menos una figura asociada a un estante activo.</Info> : null}
+          <Text style={{ color: C.navy, fontWeight: '700', fontSize: 18 }}>Cuando termines</Text>
+          <Primary onPress={save} loading={busy} disabled={conflict || mapGestureActive || !preview.document || (!dirty && saved.document !== null)}>Guardar borrador</Primary>
+          <Text style={{ color: C.muted }}>{!saved.document ? 'Guarda el borrador para conservarlo.' : dirty ? 'Guarda tus cambios antes de publicar.' : 'Cambios guardados.'} Publicar hará visible esta distribución para personal y clientes.</Text>
+          {saved.invalid_element_ids?.length ? <Info>Hay estantes que ya no están disponibles. Cambia o quita esas asociaciones y guarda.</Info> : null}
+          {!currentLinks.length ? <Text style={{ color: C.muted }}>Elige al menos un estante para poder publicar.</Text> : null}
           <Primary disabled={busy || dirty || conflict || !currentLinks.length || Boolean(saved.invalid_element_ids?.length)}
             onPress={() => setConfirmPublish(true)}>Publicar mapa</Primary>
           {confirmPublish ? <Info title="¿Publicar esta distribución?">
@@ -302,6 +323,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
           </Info> : null}
         </> : null}
         <Primary variant="light" disabled={busy} onPress={() => leave('map-published')}>Ver mapa publicado</Primary>
+        {mode !== 'associate' ? <>
         <Info title="Prepara el área">Ajusta el ancho y el largo al tanteo. No necesitas medir el local: estos tamaños solo indican su proporción. La vista previa cambia al escribir; guarda para conservar los cambios.</Info>
         <FieldCard label="Ancho del área" value={fields.width} keyboardType="decimal-pad" editable={!busy && canDraw}
           onChangeText={width => { if (!saving.current && canDraw) edit(previous => ({ ...previous, fields: { ...previous.fields, width } })); }} />
@@ -309,6 +331,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
           onChangeText={height => { if (!saving.current && canDraw) edit(previous => ({ ...previous, fields: { ...previous.fields, height } })); }} />
         <Text style={{ color: C.muted }}>Versión del borrador: {saved.version} · Figuras en edición: {elements.length}</Text>
         <Primary onPress={save} loading={busy} disabled={conflict || mapGestureActive || !preview.document || (!dirty && saved.document !== null)}>Guardar borrador</Primary>
+        </> : null}
         <Primary variant="light" disabled={busy} onPress={reload}>Recargar versión guardada</Primary>
       </>}
     </View>

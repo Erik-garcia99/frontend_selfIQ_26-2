@@ -502,7 +502,7 @@ test('E4 asocia, guarda y publica solo la copia guardada; editar después conser
   await pending;
   assert.equal(calls, 1);
   assert.match(html(screen.render()), /Mapa publicado \(versión 1\)/);
-  button(screen.render(), 'Mover figuras').onPress();
+  button(screen.render(), 'Volver a dibujar').onPress();
   field(screen.render(), 'Nombre de la figura').onChangeText('Cambio privado');
   await button(screen.render(), 'Guardar borrador').onPress();
   assert.notEqual(stored.document.elements[0].label, published.document.elements[0].label);
@@ -530,7 +530,7 @@ test('asociaciones se deshacen, no se duplican al copiar figuras y vuelven con d
   assert.equal(associations(screen).links.length, 0);
   button(screen.render(), 'Rehacer').onPress();
   assert.equal(associations(screen).links.length, 1);
-  button(screen.render(), 'Mover figuras').onPress();
+  button(screen.render(), 'Volver a dibujar').onPress();
   button(screen.render(), 'Duplicar figura').onPress();
   button(screen.render(), 'Asociar y publicar').onPress();
   assert.equal(associations(screen).links.length, 1, 'duplicar figura no duplica estante');
@@ -538,7 +538,7 @@ test('asociaciones se deshacen, no se duplican al copiar figuras y vuelven con d
   assert.match(html(screen.render()), /ya está colocado/);
   assert.equal(associations(screen).links.length, 1);
   preview(screen.render()).onSelectElement(first.id);
-  button(screen.render(), 'Mover figuras').onPress();
+  button(screen.render(), 'Volver a dibujar').onPress();
   button(screen.render(), 'Quitar figura').onPress();
   button(screen.render(), 'Confirmar eliminación').onPress();
   await button(screen.render(), 'Guardar borrador').onPress();
@@ -567,5 +567,33 @@ test('conflicto de publicación conserva dibujo y vínculos hasta recarga confir
   assert.deepEqual(associations(screen).links, stored.links);
   assert.equal(button(screen.render(), 'Publicar mapa').disabled, true);
   assert.match(html(screen.render()), /Tus cambios siguen aquí/);
+  screen.unmount();
+});
+
+test('tocar figura abre selector directo junto al mapa; cancelar y volver a dibujar no cambian vínculos', async () => {
+  const screen = harness({ readDraft: async () => initial });
+  screen.render(); await tick();
+  add(screen);
+  const id = preview(screen.render()).document.elements[0].id;
+  button(screen.render(), 'Asociar y publicar').onPress();
+  assert.equal(preview(screen.render()).compact, true);
+  assert.equal(associations(screen).pickerTarget, null, 'entrar al paso no abre ventanas automáticamente');
+  assert.equal(field(screen.render(), 'Ancho del área'), null, 'no mezclar tamaño del área con colocación');
+  preview(screen.render()).onSelectElement(id);
+  assert.equal(associations(screen).pickerTarget, id);
+  associations(screen).onClosePicker();
+  assert.equal(associations(screen).pickerTarget, null);
+  assert.deepEqual(associations(screen).links, []);
+  associations(screen).onOpenPicker(id);
+  assert.equal(associations(screen).pickerTarget, id);
+  assert.equal(associations(screen).onAssign('shelf'), true);
+  associations(screen).onClosePicker();
+  assert.deepEqual(associations(screen).links, [{ element_id: id, shelf_id: 'shelf' }]);
+  button(screen.render(), 'Volver a dibujar').onPress();
+  assert.equal(preview(screen.render()).compact, false);
+  assert.notEqual(field(screen.render(), 'Ancho del área'), null);
+  button(screen.render(), 'Asociar y publicar').onPress();
+  assert.deepEqual(associations(screen).links, [{ element_id: id, shelf_id: 'shelf' }]);
+  assert.equal(associations(screen).pickerTarget, null);
   screen.unmount();
 });

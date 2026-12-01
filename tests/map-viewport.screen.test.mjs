@@ -407,6 +407,24 @@ test('actualizar callbacks al arrastrar no libera el scroll hasta terminar el ge
   screen.unmount();
 });
 
+test('modo compacto coloca ficha inmediatamente junto al lienzo y conserva lista alternativa desplegable', () => {
+  const element = { id: 'rect', kind: 'rectangle', label: 'Figura para elegir', x: 40, y: 40,
+    width: 20, height: 20, rotation: 0 };
+  const screen = harness({ width: 100, height: 100, elements: [element] }, {
+    compact: true, children: React.createElement('span', null, 'FICHA DE ESTANTE'),
+  });
+  screen.layout();
+  const html = renderToStaticMarkup(screen.render());
+  assert.ok(html.indexOf('Dibujo del plano') < html.indexOf('FICHA DE ESTANTE'));
+  assert.ok(html.indexOf('FICHA DE ESTANTE') < html.indexOf('Ajustar a pantalla'));
+  assert.doesNotMatch(html, /Figura para elegir|Acercamiento:|cuadrícula/);
+  control(screen.render(), 'Elegir figura desde una lista').onPress();
+  assert.match(renderToStaticMarkup(screen.render()), /Figura para elegir/);
+  control(screen.render(), 'Ocultar lista de figuras').onPress();
+  assert.doesNotMatch(renderToStaticMarkup(screen.render()), /Figura para elegir/);
+  screen.unmount();
+});
+
 test('botones de orientación visibles junto al mapa giran la seleccionada y desaparecen en revisión', () => {
   const calls = [];
   const screen = harness({ width: 100, height: 100, elements: [
