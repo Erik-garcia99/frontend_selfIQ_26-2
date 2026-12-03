@@ -9,6 +9,7 @@ import Register from '../screens/auth/RegisterScreen';
 import Recovery from '../screens/auth/RecoveryScreen';
 import Home from '../screens/home/HomeScreen';
 import Branch from '../screens/branches/CreateBranchScreen';
+import EditBranch from '../screens/branches/EditBranchScreen';
 import Settings from '../screens/settings/SettingsScreen';
 import ProfileSettings from '../screens/settings/ProfileSettingsScreen';
 import NotificationsSettings from '../screens/settings/NotificationsSettingsScreen';
@@ -72,7 +73,7 @@ const customerScreens = {
   profile: CustomerProfile,
 };
 
-const privateScreens = { home: Home, branch: Branch, settings: Settings, panel: Panel, alerts: Alerts, tokens: Tokens, logs: Logs, people: People, 'map-draft': MapDraft, 'map-published': PublishedMap, approve: Approve, gateway: Gateway,
+const privateScreens = { home: Home, branch: Branch, 'branch-edit': EditBranch, settings: Settings, panel: Panel, alerts: Alerts, tokens: Tokens, logs: Logs, people: People, 'map-draft': MapDraft, 'map-published': PublishedMap, approve: Approve, gateway: Gateway,
   'settings-profile': ProfileSettings, 'settings-notifications': NotificationsSettings, 'settings-security': SecuritySettings, 'settings-logout': Logout,
   'confirm-device': ConfirmDevice, 'camera-detail': CameraDetail, devices: Devices, 'add-device': AddDevice, 'registered-devices': RegisteredDevices, guide: GuideNode, 'guide-old': Guide,
   'preparing-search': PreparingSearch, searching: Searching, 'device-found': DeviceFound, 'add-camera': AddCamera,

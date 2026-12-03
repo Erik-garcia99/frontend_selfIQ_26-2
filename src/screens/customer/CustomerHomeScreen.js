@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { ClientScreen, Head, Info, NavRow, Primary, SectionLabel } from '../../components/layout';
 import { useAuth } from '../../context/AuthContext';
 import { getCustomerBranches, getCustomerHome } from '../../services/customerService';
+import { branchCustomerStatus, formatOperatingDays } from '../../utils/branchStatus';
 import { colors as C } from '../../theme/colors';
 import { layoutStyles as L } from '../../theme/layout';
 
@@ -99,6 +100,8 @@ export default function CustomerHomeScreen({ go, back }) {
   }, [selectedBranchId, loadAforo]);
 
   const selectedBranch = branches.find((b) => b.id === selectedBranchId) || branches[0] || null;
+  const activeStore = aforo ? { ...selectedBranch, ...aforo } : selectedBranch;
+  const storeStatus = branchCustomerStatus(activeStore);
 
   // Determinar nivel de aforo para presentación
   const levelKey = (aforo && aforo.status === 'ok' && aforo.occupancy_level)
@@ -126,32 +129,49 @@ export default function CustomerHomeScreen({ go, back }) {
         ) : selectingBranch ? (
           <View style={L.cardSoft}>
             <Text style={[L.cardTitle, { marginBottom: 12 }]}>Selecciona una sucursal</Text>
-            {branches.map((b) => (
-              <Pressable
-                key={b.id}
-                onPress={() => {
-                  setSelectedBranchId(b.id);
-                  setSelectingBranch(false);
-                }}
-                style={({ pressed }) => [
-                  styles.branchOption,
-                  selectedBranch?.id === b.id && styles.branchOptionActive,
-                  pressed && { opacity: 0.7 },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.branchOptionName,
-                    selectedBranch?.id === b.id && styles.branchOptionNameActive,
+            {branches.map((b) => {
+              const optionStatus = branchCustomerStatus(b);
+              return (
+                <Pressable
+                  key={b.id}
+                  onPress={() => {
+                    setSelectedBranchId(b.id);
+                    setSelectingBranch(false);
+                  }}
+                  style={({ pressed }) => [
+                    styles.branchOption,
+                    selectedBranch?.id === b.id && styles.branchOptionActive,
+                    pressed && { opacity: 0.7 },
                   ]}
                 >
-                  {b.name}
-                </Text>
-                {b.address ? (
-                  <Text style={styles.branchOptionAddress}>{b.address}</Text>
-                ) : null}
-              </Pressable>
-            ))}
+                  <View style={styles.branchOptionHeader}>
+                    <Text
+                      style={[
+                        styles.branchOptionName,
+                        selectedBranch?.id === b.id && styles.branchOptionNameActive,
+                      ]}
+                    >
+                      {b.name}
+                    </Text>
+                    <View style={[
+                      styles.storeStatusPill,
+                      optionStatus.tone === 'open' ? styles.storeStatusOpen : optionStatus.tone === 'closed' ? styles.storeStatusClosed : styles.storeStatusNeutral,
+                    ]}>
+                      <Text style={styles.storeStatusPillText}>{optionStatus.pill}</Text>
+                    </View>
+                  </View>
+                  <Text style={optionStatus.tone === 'closed' ? styles.storeClosedLabel : styles.storeOpenLabel}>
+                    {optionStatus.label}
+                  </Text>
+                  {b.business_category ? (
+                    <Text style={styles.branchOptionAddress}>{b.business_category}</Text>
+                  ) : null}
+                  {b.address ? (
+                    <Text style={styles.branchOptionAddress}>{b.address}</Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
             <Primary variant="light" onPress={() => setSelectingBranch(false)}>
               Cerrar lista
             </Primary>
@@ -160,9 +180,32 @@ export default function CustomerHomeScreen({ go, back }) {
           <View style={L.cardSoft}>
             <View style={styles.storeHeaderRow}>
               <View style={{ flex: 1 }}>
-                <Text style={L.cardTitle}>{selectedBranch?.name || 'Sucursal'}</Text>
+                <View style={styles.storeTitleRow}>
+                  <Text style={[L.cardTitle, { marginBottom: 0 }]}>{selectedBranch?.name || 'Sucursal'}</Text>
+                  <View style={[
+                    styles.storeStatusPill,
+                    storeStatus.tone === 'open' ? styles.storeStatusOpen : storeStatus.tone === 'closed' ? styles.storeStatusClosed : styles.storeStatusNeutral,
+                  ]}>
+                    <Text style={styles.storeStatusPillText}>{storeStatus.pill}</Text>
+                  </View>
+                </View>
+                <Text style={[styles.storeScheduleText, storeStatus.tone === 'closed' && styles.storeClosedLabel]}>
+                  {storeStatus.label}
+                  {activeStore?.opening_time && activeStore?.closing_time
+                    ? ` · ${formatOperatingDays(activeStore.operating_days)}`
+                    : ''}
+                </Text>
+                {activeStore?.business_category ? (
+                  <Text style={L.cardText}>Rubro: {activeStore.business_category}</Text>
+                ) : null}
                 {selectedBranch?.address ? (
                   <Text style={L.cardText}>{selectedBranch.address}</Text>
+                ) : null}
+                {activeStore?.phone ? (
+                  <Text style={L.cardText}>Tel: {activeStore.phone}</Text>
+                ) : null}
+                {activeStore?.description ? (
+                  <Text style={[L.cardText, { marginTop: 4 }]}>{activeStore.description}</Text>
                 ) : null}
               </View>
               {branches.length > 1 ? (
@@ -319,6 +362,56 @@ const styles = StyleSheet.create({
   branchOptionAddress: {
     fontSize: 12,
     color: C.muted,
+    marginTop: 2,
+  },
+  branchOptionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  storeTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
+  storeStatusPill: {
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  storeStatusOpen: {
+    backgroundColor: '#1B873F',
+  },
+  storeStatusClosed: {
+    backgroundColor: '#EF3340',
+  },
+  storeStatusNeutral: {
+    backgroundColor: C.muted,
+  },
+  storeStatusPillText: {
+    color: C.white,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  storeScheduleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1B873F',
+    marginBottom: 4,
+  },
+  storeOpenLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#1B873F',
+    marginTop: 2,
+  },
+  storeClosedLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#B3261E',
     marginTop: 2,
   },
   aforoHeaderRow: {

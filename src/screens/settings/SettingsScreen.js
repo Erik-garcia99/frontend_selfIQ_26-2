@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { Screen, Head, Identity, SectionLabel, NavRow } from '../../components/layout';
 import { useAuth } from '../../context/AuthContext';
-import { canManage, roleLabel } from '../../utils/validation';
+import { canEditBranch, canManage, roleLabel } from '../../utils/validation';
 import { APP_NAME, APP_VERSION } from '../../config/appInfo';
 import { layoutStyles as L } from '../../theme/layout';
 
@@ -17,6 +17,7 @@ export default function SettingsScreen({ go }) {
     <NavRow label="Seguridad y contraseña" onPress={() => go('settings-security')} />
     {canManage(user) ? <>
       <SectionLabel>Administración</SectionLabel>
+      {canEditBranch(user) ? <NavRow label="Información de la tienda" detail="Nombre, horario, rubro y zona horaria" onPress={() => go('branch-edit')} /> : null}
       <NavRow label="Tokens de acceso" detail="Generar o reemplazar tokens" onPress={() => go('tokens')} />
       <NavRow label="Personal y permisos" onPress={() => go('panel')} />
     </> : null}

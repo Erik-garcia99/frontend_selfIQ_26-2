@@ -109,7 +109,9 @@ export default function CustomerMapScreen({ go, back, params }) {
                   backgroundColor: selectedBranchId === b.id ? C.navy : C.field,
                 }}
               >
-                <Text style={{ color: selectedBranchId === b.id ? '#fff' : C.text, fontSize: 13 }}>{b.name}</Text>
+                <Text style={{ color: selectedBranchId === b.id ? '#fff' : C.text, fontSize: 13 }}>
+                  {b.name}{b.is_open === false ? ' · Cerrado' : ''}
+                </Text>
               </Pressable>
             ))}
           </View>

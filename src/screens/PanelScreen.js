@@ -37,11 +37,12 @@ export default function PanelScreen({ go }) {
         <PanelTile title="Ver mapa publicado" detail="Consulta la distribución del local." icon={frameIcons.shelves} onPress={() => go('map-published')} />
       </View>
 
-      {access.operations ? <>
+      {access.operations || access.editBranch ? <>
         <Text style={styles.homeSectionLabel}>Operación</Text>
         <View style={styles.panelGrid}>
-          <PanelTile title="Dispositivos" detail="Equipos, búsqueda y configuración." icon={navIcons.settings} onPress={() => go('devices')} />
-          <PanelTile title="Productos" detail="Catálogo usado por estantes y cámaras." icon={frameIcons.inventory} onPress={() => go('products')} />
+          {access.editBranch ? <PanelTile title="Info de la tienda" detail="Horario, rubro, zona horaria y datos." icon={frameIcons.shelves} onPress={() => go('branch-edit')} /> : null}
+          {access.operations ? <PanelTile title="Dispositivos" detail="Equipos, búsqueda y configuración." icon={navIcons.settings} onPress={() => go('devices')} /> : null}
+          {access.operations ? <PanelTile title="Productos" detail="Catálogo usado por estantes y cámaras." icon={frameIcons.inventory} onPress={() => go('products')} /> : null}
         </View>
       </> : null}
 

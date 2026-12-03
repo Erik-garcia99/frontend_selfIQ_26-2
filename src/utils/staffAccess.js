@@ -1,11 +1,12 @@
 // Matriz de acceso de la app de empleados. La autorización real vive en el
 // backend; aquí solo se decide qué se MUESTRA. Lo no permitido se oculta,
 // nunca se deja visible y deshabilitado (U-04, SEC-15).
-import { canApprove, canCreateBranch, canEditMap, canManage } from './validation.js';
+import { canApprove, canCreateBranch, canEditBranch, canEditMap, canManage } from './validation.js';
 
 export const APPROVE_ROUTE = 'approve';
 export const TOKEN_ROUTE = 'tokens';
 export const BRANCH_ROUTE = 'branch';
+export const BRANCH_EDIT_ROUTE = 'branch-edit';
 export const LOGS_ROUTE = 'logs';
 export const PEOPLE_ROUTE = 'people';
 export const MAP_DRAFT_ROUTE = 'map-draft';
@@ -16,6 +17,7 @@ export const OPEN_DEVICE_ROUTES = new Set([OPEN_DEVICE_ROUTE, 'shelves']);
 
 export function canOpenStaffRoute(route, user, deviceRoutes = new Set()) {
   if (route === MAP_DRAFT_ROUTE) return canEditMap(user);
+  if (route === BRANCH_EDIT_ROUTE) return canEditBranch(user);
   if (OPEN_DEVICE_ROUTES.has(route)) return true;
   if (route === APPROVE_ROUTE) return canApprove(user);
   if (route === TOKEN_ROUTE || route === LOGS_ROUTE || route === PEOPLE_ROUTE || deviceRoutes.has(route)) return canManage(user);
@@ -26,6 +28,7 @@ export function canOpenStaffRoute(route, user, deviceRoutes = new Set()) {
 export function visiblePanelSections(user) {
   return {
     operations: canManage(user),
+    editBranch: canEditBranch(user),
     mapDraft: canEditMap(user),
     approve: canApprove(user),
     tokens: canManage(user),

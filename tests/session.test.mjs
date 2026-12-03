@@ -122,7 +122,7 @@ test('la matriz oculta aprobar usuarios a gerencia, pero conserva dispositivos',
 test('empleado sin permisos no ve herramientas administrativas', () => {
   const employee = { role: 'employee' };
   const sections = visiblePanelSections(employee);
-  assert.deepEqual(sections, { operations: false, approve: false, tokens: false, logs: false,
+  assert.deepEqual(sections, { operations: false, editBranch: false, approve: false, tokens: false, logs: false,
     people: false, branch: false, mapDraft: false });
   const deviceRoutes = new Set(['devices', 'products', 'approve', 'tokens', 'branch']);
   assert.equal(canOpenStaffRoute('devices', employee, deviceRoutes), false);

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { styles } from '../theme/styles';
 import { colors as C } from '../theme/colors';
 import { logo, navIcons } from '../theme/assets';
+import { useSafeInsets } from './safeArea';
 export function Logo({ small = false }) { return <Image accessibilityLabel="SelfIQ" source={logo} resizeMode="contain" style={[styles.logo, small && styles.logoSmall, { maxWidth: '100%' }]} />; }
 export function Field({ label, placeholder, password = false, value, onChangeText, keyboardType = 'default', autoCapitalize = 'sentences', editable = true }) {
   return <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{label}</Text>
@@ -26,7 +27,8 @@ export function Nav({ active, go, disabled }) {
     </Pressable>)}</View>;
 }
 export function Page({ title, go, children, auth = false, active = 'home', back = 'home', busy = false }) {
-  return <View style={styles.appPage}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={auth ? styles.authContent : styles.formPage}>
+  const insets = useSafeInsets();
+  return <View style={styles.appPage}><ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={[auth ? styles.authContent : styles.formPage, { paddingBottom: (auth ? 24 : 90) + insets.bottom }]}>
     <View style={styles.topRow}>{go ? <Pressable accessibilityRole="button" accessibilityLabel="Volver" disabled={busy} onPress={() => go(back)} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable> : <View />}<Logo small /></View>
     <Text style={styles.formTitle}>{title}</Text>{children}
   </ScrollView>{!auth && <Nav go={go} active={active} disabled={busy} />}</View>;

@@ -40,7 +40,14 @@ export default function HomeScreen({ go }) {
   return <View style={styles.appPage}>
     <ScrollView contentContainerStyle={styles.homeContent}>
       <View style={styles.homeHeader}>
-        <View style={{ flex: 1, paddingRight: 10 }}><Text style={styles.homeBrand}>SelfIQ</Text><Text style={styles.homeBranchCaption}>{branch?.name || 'Selecciona una sucursal'}</Text></View>
+        <View style={{ flex: 1, paddingRight: 10 }}>
+          <Text style={styles.homeBrand}>SelfIQ</Text>
+          <Text style={styles.homeBranchCaption}>
+            {branch?.name
+              ? `${branch.name}${branch.business_category ? ` · ${branch.business_category}` : ''}`
+              : 'Selecciona una sucursal'}
+          </Text>
+        </View>
         <BranchSwitcher />
       </View>
 
@@ -53,7 +60,7 @@ export default function HomeScreen({ go }) {
         {[
           ['Estantes', frameIcons.shelves, 'Sin alertas'],
           ['Inventario', frameIcons.inventory, 'Sin lecturas'],
-          ['Sistema', navIcons.settings, apiOnline === null ? 'Revisando…' : apiOnline && branch?.is_online ? 'Operativo' : 'Revisar'],
+          ['Sistema', navIcons.settings, apiOnline === null ? 'Revisando…' : branch?.is_open === false ? 'Cerrado' : apiOnline && branch?.is_online ? 'Operativo' : 'Revisar'],
         ].map(([label, icon, value]) => <View key={label} style={styles.statusCard}><Image source={icon} style={styles.cardIcon} /><Text style={styles.statusTitle}>{label}</Text><Text style={styles.statusValue}>{value}</Text></View>)}
       </View>
 

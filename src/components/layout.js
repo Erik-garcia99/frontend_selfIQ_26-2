@@ -2,6 +2,7 @@ import { Image, Pressable, ScrollView, Switch, Text, TextInput, View } from 'rea
 import { colors as C } from '../theme/colors';
 import { layoutStyles as L } from '../theme/layout';
 import { navIcons, clientNavIcons } from '../theme/assets';
+import { useSafeInsets } from './safeArea';
 
 // Primitivas del rediseño. Todo lo que sigue está medido sobre los frames de
 // Figma: contenedor 374, filas de 58, campos de 52/73, radios 16/20/24.
@@ -30,7 +31,8 @@ export function ClientBottomNav({ go, active }) {
 }
 
 export function Screen({ children, go, active, nav: Nav = BottomNav, scrollEnabled = true }) {
-  return <View style={L.screen}><ScrollView scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={L.scroll}>{children}</ScrollView>
+  const insets = useSafeInsets();
+  return <View style={L.screen}><ScrollView style={{ flex: 1 }} scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={[L.scroll, { paddingBottom: (L.scroll.paddingBottom || 20) + insets.bottom }]}>{children}</ScrollView>
     {go && Nav ? <Nav go={go} active={active} /> : null}</View>;
 }
 
@@ -39,7 +41,8 @@ export function ClientScreen({ children, go, active, scrollEnabled = true }) {
 }
 
 export function AuthScreen({ children }) {
-  return <View style={L.screen}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={L.authScroll}>{children}</ScrollView></View>;
+  const insets = useSafeInsets();
+  return <View style={L.screen}><ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={[L.authScroll, { paddingBottom: (L.authScroll.paddingBottom || 20) + insets.bottom }]}>{children}</ScrollView></View>;
 }
 
 export function Head({ title, subtitle, back, onBack, big = false }) {
