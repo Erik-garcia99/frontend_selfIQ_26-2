@@ -368,6 +368,10 @@ export const deviceAdapter = {
     }));
   },
 
+  async listShelfProductAssignments({ branchId, accessToken }) {
+    return apiRequest(`${branchPath(branchId)}/shelf-products`, { accessToken });
+  },
+
   async addShelfProduct({ branchId, shelfId, productId, accessToken }) {
     return apiRequest(`${branchPath(branchId)}/shelves/${encodeURIComponent(shelfId)}/products`, {
       method: 'POST',

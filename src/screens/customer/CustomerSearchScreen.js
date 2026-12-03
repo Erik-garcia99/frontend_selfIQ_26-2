@@ -436,8 +436,9 @@ export default function CustomerSearchScreen({ go, back, params }) {
                     {p.location_label ? ` · ${p.location_label}` : ''}
                   </Text>
                   {p.shelf_id ? (
-                    <Pressable onPress={() => go('map', { shelfId: p.shelf_id })} accessibilityRole="button">
-                      <Text style={{ color: C.navy, fontSize: 13, marginLeft: 8 }}>Ver ubicación</Text>
+                    <Pressable onPress={() => go('map', { shelfId: p.shelf_id, branchId: selectedBranchId })}
+                      accessibilityRole="button" accessibilityLabel={`Ver en el mapa: ${p.shelf_name || p.name}`}>
+                      <Text style={{ color: C.navy, fontSize: 13, marginLeft: 8 }}>Ver en el mapa</Text>
                     </Pressable>
                   ) : null}
                 </View>

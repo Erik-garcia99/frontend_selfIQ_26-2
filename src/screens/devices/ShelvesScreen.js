@@ -50,19 +50,40 @@ function Sheet({ visible, title, subtitle, onClose, children }) {
 
 function CatalogPicker({ shelfId, assignedIds, onAdd, onClose, busy }) {
   const catalog = useData('listProducts');
-  const options = (catalog.data || []).filter(product => !assignedIds.has(product.id));
+  const { branchId } = useDevices();
+  const { accessToken } = useAuth();
+  const [elsewhere, setElsewhere] = useState({});
+  useEffect(() => {
+    let active = true;
+    deviceAdapter.listShelfProductAssignments({ branchId, accessToken }).then(rows => {
+      if (!active) return;
+      const byProduct = {};
+      (rows || []).forEach(row => {
+        if (row.shelfId !== shelfId) byProduct[row.productId] = row.shelfName;
+      });
+      setElsewhere(byProduct);
+    }).catch(() => { if (active) setElsewhere({}); });
+    return () => { active = false; };
+  }, [branchId, accessToken, shelfId]);
+  const options = catalog.data || [];
   return <>
-    <SectionLabel>Catálogo de la sucursal</SectionLabel>
+    <SectionLabel>Productos disponibles en la sucursal</SectionLabel>
+    <Copy>Un producto solo puede estar en un estante. Si ya está en otro, quítalo ahí primero.</Copy>
     <LoadState state={catalog}>
-      {options.map(product => <Pressable key={product.id} accessibilityRole="button"
-        accessibilityLabel={`Agregar ${product.name}`} disabled={busy}
-        onPress={() => onAdd(product.id)} style={({ pressed }) => [S.row, pressed && S.pressed]}>
-        <View style={{ flex: 1 }}>
-          <Text style={S.rowTitle}>{product.name}</Text>
-          <Text style={S.rowDetail}>{`SKU · ${product.sku}`}</Text>
-        </View>
-        <Text style={S.rowAction}>Agregar</Text>
-      </Pressable>)}
+      {options.map(product => {
+        const other = elsewhere[product.id];
+        const already = assignedIds.has(product.id);
+        return <Pressable key={product.id} accessibilityRole="button"
+          accessibilityLabel={other ? `${product.name} ya está en ${other}` : `Agregar ${product.name}`}
+          disabled={busy || !!other || already}
+          onPress={() => onAdd(product.id)} style={({ pressed }) => [S.row, pressed && S.pressed]}>
+          <View style={{ flex: 1 }}>
+            <Text style={S.rowTitle}>{product.name}</Text>
+            <Text style={S.rowDetail}>{other ? `Ya está en ${other}` : `SKU · ${product.sku}`}</Text>
+          </View>
+          <Text style={S.rowAction}>{other ? 'En otro estante' : already ? 'Ya agregado' : 'Agregar'}</Text>
+        </Pressable>;
+      })}
       {!options.length ? <Info>No quedan productos disponibles en el catálogo.</Info> : null}
     </LoadState>
     <Primary variant="light" disabled={busy} onPress={onClose}>Cerrar catálogo</Primary>
@@ -389,7 +410,7 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
       </Pressable>)}
       {!products.length ? <Info>Aún no hay productos en esta repisa.</Info> : null}
       {manage ? (!showCatalog
-        ? <Primary variant="light" disabled={!!busy} onPress={() => setShowCatalog(true)}>Agregar producto desde el catálogo</Primary>
+        ? <Primary variant="light" disabled={!!busy} onPress={() => setShowCatalog(true)}>Elegir productos disponibles</Primary>
         : <CatalogPicker shelfId={shelf.id} assignedIds={assignedIds} busy={!!busy}
             onAdd={addProduct} onClose={() => setShowCatalog(false)} />) : null}
 
@@ -514,6 +535,7 @@ function ShelfCard({ shelf, expanded, onToggle, go, manage, onChanged }) {
       <Badge muted={!shelf.lightCount}>{shelf.lightCount ? `${shelf.lightCount} LED` : 'Sin LED'}</Badge>
       <Badge muted={!shelf.cameraName}>{shelf.cameraName ? `Cámara: ${shelf.cameraName}` : 'Sin cámara'}</Badge>
     </View>
+    {!expanded ? <Text style={S.cardHint}>Toca la repisa para elegir sus productos, luces y cámara.</Text> : null}
     {expanded ? <ShelfBody shelf={shelf} go={go} manage={manage} onChanged={onChanged} /> : null}
   </View>;
 }
@@ -537,7 +559,7 @@ export default function ShelvesScreen({ go, params }) {
     try {
       const result = await d.mutate('createBranchShelf', { name: name.trim(), location: location.trim() || null });
       setName(''); setLocation(''); setShowForm(false);
-      setSaved('Repisa creada. Ábrela para agregar productos.');
+      setSaved('Repisa creada. Ábrela y elige los productos disponibles.');
       if (result?.id) setOpenId(result.id);
       state.reload();
     } catch (failure) {
@@ -580,6 +602,7 @@ const S = StyleSheet.create({
   pressed: { opacity: 0.7 },
   cardTitle: { color: C.navy, fontSize: 17, fontWeight: '600' },
   cardDetail: { color: C.muted, fontSize: 13, marginTop: 2 },
+  cardHint: { color: C.muted, fontSize: 12 },
   chevron: { color: C.muted, fontSize: 22 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   badge: { backgroundColor: C.blue, color: C.navy, fontSize: 12, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
