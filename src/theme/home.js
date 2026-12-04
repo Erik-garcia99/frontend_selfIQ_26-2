@@ -10,6 +10,13 @@ export const homeTokens = {
   border: '#D3E5F0',
   selected: '#BDD8E9',
   soft: '#E6EFF6',
+  // Estados: ámbar para falta de conexión, rojo apagado para fallos reales.
+  warning: '#E0A800',
+  warningSoft: '#FDF3D9',
+  warningInk: '#7A5600',
+  errorMuted: '#9A4A4A',
+  errorSoft: '#F8EAEA',
+  errorInk: '#8C3535',
   onPrimary: '#FFFFFF',
   onPrimarySecondary: '#DCEAF6',
   space: { small: 8, medium: 16, large: 24, bottom: 24 },

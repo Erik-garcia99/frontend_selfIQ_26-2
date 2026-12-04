@@ -70,9 +70,10 @@ export function ProductRow({ product, separated = false }) {
   </View>;
 }
 
-export function ProductNotice({ title, children }) {
-  return <View style={S.notice} accessibilityLiveRegion="polite">
-    <Text style={S.noticeTitle}>{title}</Text>
+export function ProductNotice({ title, children, tone }) {
+  return <View style={[S.notice, tone === 'error' && S.noticeError, tone === 'warning' && S.noticeWarning]}
+    accessibilityLiveRegion="polite">
+    <Text style={[S.noticeTitle, tone === 'error' && S.noticeErrorTitle, tone === 'warning' && S.noticeWarningTitle]}>{title}</Text>
     {children ? <Text style={S.detail}>{children}</Text> : null}
   </View>;
 }

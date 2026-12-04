@@ -104,7 +104,7 @@ export function ProductsWorkspace({ go }) {
         ? <ProductNotice title="Cargando catálogo">Estamos consultando los productos de tu tienda.</ProductNotice>
         : catalog.error
           ? <>
-            <ProductNotice title="No pudimos cargar el catálogo">Revisa tu conexión y vuelve a intentarlo.</ProductNotice>
+            <ProductNotice title="No pudimos cargar el catálogo" tone="error">Revisa tu conexión y vuelve a intentarlo.</ProductNotice>
             <View style={P.pad}><ProductsAction secondary onPress={catalog.reload}>Reintentar</ProductsAction></View>
           </>
           : catalog.items.length === 0
@@ -128,7 +128,7 @@ export function ProductsWorkspace({ go }) {
         Nuevo producto
       </ProductsAction>
       <ProductSheet visible={showForm} title="Nuevo producto" onClose={closeForm} busy={busy}>
-        {error ? <ProductNotice title="No se pudo guardar">{error}</ProductNotice> : null}
+        {error ? <ProductNotice title="No se pudo guardar" tone="error">{error}</ProductNotice> : null}
         <ProductField label="SKU" value={sku} onChangeText={value => { setSku(value); setError(''); }}
           placeholder="Ej. SKU-001" editable={!busy} autoCapitalize="characters" />
         <ProductField label="Nombre del producto" value={name} onChangeText={value => { setName(value); setError(''); }}
