@@ -1,5 +1,9 @@
 This is an Expo/React Native mobile application (SDK 58, React Native 0.88). It is JavaScript-only: no TypeScript and no `tsconfig.json`.
 
+## Alcance: solo móvil; WEB congelada
+
+No modificar ni sincronizar `../Frontend-SelfIQ-26-2_WEB/` hasta nuevo aviso explícito del usuario. Las mejoras de móvil, cambios de API y nuevas funciones no autorizan agregar nada a WEB, ni compilarla o desplegarla.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing code that touches an Expo, EAS, or React Native API:

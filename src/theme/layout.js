@@ -85,8 +85,14 @@ export const layoutStyles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     shadowColor: C.navy, shadowOpacity: .18, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 12,
   },
-  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
+  navItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, position: 'relative' },
   navIcon: { width: 22, height: 22, marginBottom: 5 },
   navText: { fontSize: 10, fontWeight: '500', color: C.navIdle },
   navTextActive: { color: C.navActive, fontWeight: '600' },
+  navBadge: {
+    position: 'absolute', top: 4, right: '18%', minWidth: 17, height: 17,
+    borderRadius: 9, backgroundColor: C.danger, alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  navBadgeText: { color: C.white, fontSize: 10, fontWeight: '700', lineHeight: 13 },
 });

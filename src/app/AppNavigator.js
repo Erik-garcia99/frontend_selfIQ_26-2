@@ -3,6 +3,8 @@ import { DeviceProvider } from '../context/DeviceContext';
 import ConfirmDevice from '../screens/devices/ConfirmDeviceScreen';
 import CameraDetail from '../screens/devices/CameraDetailScreen';
 import { useAuth } from '../context/AuthContext';
+import { useDevices } from '../context/DeviceContext';
+import { AlertBadgeProvider } from '../utils/useAlertBadge';
 import { canOpenStaffRoute } from '../utils/staffAccess';
 import Login from '../screens/auth/LoginScreen';
 import Register from '../screens/auth/RegisterScreen';
@@ -118,7 +120,8 @@ function CustomerNavigator() {
 }
 
 function StaffNavigator() {
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
+  const { branchId } = useDevices();
   const [route, setRoute] = useState('home');
   const [params, setParams] = useState(null);
   const allowed = (candidate) => canOpenStaffRoute(candidate, user, deviceRoutes);
@@ -129,7 +132,9 @@ function StaffNavigator() {
   };
   const allowedRoute = allowed(route) ? route : 'home';
   const Screen = privateScreens[allowedRoute] || Home;
-  return <Screen key={allowedRoute} go={go} params={params} />;
+  return <AlertBadgeProvider branchId={branchId} accessToken={accessToken}>
+    <Screen key={allowedRoute} go={go} params={params} />
+  </AlertBadgeProvider>;
 }
 
 export function AppNavigator() {
