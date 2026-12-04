@@ -4,6 +4,7 @@ import { styles } from '../theme/styles';
 import { colors as C } from '../theme/colors';
 import { logo, navIcons } from '../theme/assets';
 import { useSafeInsets } from './safeArea';
+import { homeStyles as H } from '../theme/home';
 export function Logo({ small = false }) { return <Image accessibilityLabel="SelfIQ" source={logo} resizeMode="contain" style={[styles.logo, small && styles.logoSmall, { maxWidth: '100%' }]} />; }
 export function Field({ label, placeholder, password = false, value, onChangeText, keyboardType = 'default', autoCapitalize = 'sentences', editable = true }) {
   return <View style={styles.fieldGroup}><Text style={styles.fieldLabel}>{label}</Text>
@@ -20,10 +21,13 @@ export function Message({ error, success }) {
   return error || success ? <Text accessibilityRole={error ? 'alert' : undefined} accessibilityLiveRegion="polite"
     style={{ color: error ? '#B3261E' : '#18794E', lineHeight: 20, marginBottom: 16 }}>{error || success}</Text> : null;
 }
-export function Nav({ active, go, disabled }) {
-  return <View style={styles.nav}>{[['home', 'Inicio'], ['panel', 'Panel'], ['alerts', 'Alertas'], ['settings', 'Ajustes']].map(([id, label]) =>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} key={id} onPress={() => go(id)} style={[styles.navItem, active === id && styles.navSelected]}>
-      <Image source={navIcons[id]} style={styles.navImage} /><Text style={styles.navText}>{label}</Text>
+export function Nav({ active, go, disabled, appearance }) {
+  const home = appearance === 'home';
+  return <View style={home ? H.navigation : styles.nav}>{[['home', 'Inicio'], ['panel', 'Panel'], ['alerts', 'Alertas'], ['settings', 'Ajustes']].map(([id, label]) =>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active === id, disabled: Boolean(disabled) }} disabled={disabled} key={id} onPress={() => go(id)} style={home ? H.navItem : [styles.navItem, active === id && styles.navSelected]}>
+      {home ? <View style={[H.navIconWrap, active === id && H.navSelected]}><Image source={navIcons[id]} style={H.navIcon} accessible={false} /></View>
+        : <Image source={navIcons[id]} style={styles.navImage} />}
+      <Text style={home ? [H.navText, active === id && H.navTextSelected] : styles.navText}>{label}</Text>
     </Pressable>)}</View>;
 }
 export function Page({ title, go, children, auth = false, active = 'home', back = 'home', busy = false }) {

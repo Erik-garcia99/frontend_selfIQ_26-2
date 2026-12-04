@@ -58,11 +58,10 @@ test('carga y ausencia de sucursal tienen estado propio', () => {
   assert.equal(temperaturePresentation(current(null, { branchId: '' })).status, 'Sin sucursal');
 });
 
-test('Inicio incluye el indicador dentro de Aforo actual, sin tarjeta adicional', () => {
+test('Inicio reutiliza temperatura con apariencia propia sin cambiar otras pantallas', () => {
   const home = readFileSync(new URL('../src/screens/home/HomeScreen.js', import.meta.url), 'utf8');
-  const card = home.split('\n').find((line) => line.includes('style={styles.current}'));
-  assert.ok(card.includes('Aforo actual'));
-  assert.ok(card.includes('<TemperatureIndicator telemetry={telemetry} />'));
+  assert.ok(home.includes('useTemperature(accessToken, branchId)'));
+  assert.ok(home.includes('<TemperatureIndicator telemetry={telemetry} appearance="home" />'));
   assert.equal(home.includes('TemperatureDetails'), false);
   assert.equal(home.includes('Monitoreo ambiental'), false);
 });

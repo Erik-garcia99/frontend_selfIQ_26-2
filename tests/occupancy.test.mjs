@@ -48,11 +48,10 @@ test('carga y ausencia de sucursal tienen estado propio', () => {
   assert.equal(occupancyPresentation(current(null, { branchId: '' })).status, 'Sin sucursal');
 });
 
-test('Inicio incluye el indicador dentro de Aforo actual, sin tarjeta adicional', () => {
+test('Inicio mantiene consulta de aforo y reinicia las lecturas al cambiar de tienda', () => {
   const home = readFileSync(new URL('../src/screens/home/HomeScreen.js', import.meta.url), 'utf8');
-  const card = home.split('\n').find((line) => line.includes('style={styles.current}'));
-  assert.ok(card.includes('Aforo actual'));
-  assert.ok(card.includes('<TemperatureIndicator telemetry={telemetry} />'));
-  assert.equal(home.includes('TemperatureDetails'), false);
-  assert.equal(home.includes('Monitoreo ambiental'), false);
+  assert.ok(home.includes('useOccupancy(accessToken, branchId)'));
+  assert.ok(home.includes('<HomeReadings key={branchId}'));
+  assert.ok(home.includes('Personas en la tienda'));
+  assert.ok(home.includes('onPress={occupancy.refresh}'));
 });

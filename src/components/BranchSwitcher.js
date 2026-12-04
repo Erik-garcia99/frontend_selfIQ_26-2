@@ -3,12 +3,14 @@ import { useMemo, useState } from 'react';
 import { useDevices } from '../context/DeviceContext';
 import { branchSwitcherStyles as S } from '../theme/branchSwitcher';
 import { branchStaffStatus } from '../utils/branchStatus';
+import { homeStyles as H } from '../theme/home';
 
 function StatusDot({ online }) {
   return <View style={[S.dot, online ? S.dotOnline : S.dotOffline]} />;
 }
 
-export default function BranchSwitcher() {
+export default function BranchSwitcher({ appearance } = {}) {
+  const home = appearance === 'home';
   const { branchId, branches, selectBranch, loadingBranches, branchError, reloadBranches } = useDevices();
   const [open, setOpen] = useState(false);
   const current = useMemo(() => branches.find((branch) => branch.id === branchId) || branches[0], [branches, branchId]);
@@ -19,10 +21,10 @@ export default function BranchSwitcher() {
       accessibilityRole="button"
       accessibilityLabel={`Sucursal actual: ${current?.name || 'Sin sucursal'}. Cambiar sucursal`}
       onPress={() => setOpen(true)}
-      style={({ pressed }) => [S.trigger, pressed && S.pressed]}
+      style={({ pressed }) => [S.trigger, home && H.branchTrigger, pressed && S.pressed]}
     >
-      <Text numberOfLines={1} style={S.triggerName}>{loadingBranches ? 'Cargando…' : current?.name || 'Sin sucursal'}</Text>
-      {current ? <><StatusDot online={currentStatus.online} /><Text style={[S.triggerStatus, !currentStatus.online && S.offlineText]}>{currentStatus.triggerText}</Text></> : null}
+      <Text numberOfLines={1} style={home ? H.branchName : S.triggerName}>{loadingBranches ? 'Cargando…' : current?.name || 'Sin sucursal'}</Text>
+      {!home && current ? <><StatusDot online={currentStatus.online} /><Text style={[S.triggerStatus, !currentStatus.online && S.offlineText]}>{currentStatus.triggerText}</Text></> : null}
       <Text style={S.chevron}>⌄</Text>
     </Pressable>
 
