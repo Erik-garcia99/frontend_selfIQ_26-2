@@ -52,6 +52,8 @@ import LightUpdated from '../screens/devices/LightUpdatedScreen';
 import LightAdded from '../screens/devices/LightAddedScreen';
 import Products from '../screens/devices/ProductsScreen';
 import Shelves from '../screens/devices/ShelvesScreen';
+import ShelfStates from '../screens/shelf/ShelfStatesScreen';
+import Thresholds from '../screens/shelf/ThresholdsScreen';
 import TestProductLight from '../screens/devices/TestProductLightScreen';
 import ShelfZones from '../screens/devices/ShelfZonesScreen';
 import Calibration from '../screens/devices/CalibrationScreen';
@@ -83,10 +85,11 @@ const privateScreens = { home: Home, branch: Branch, settings: Settings, panel: 
   'edit-device': EditDevice, 'device-updated': DeviceUpdated, 'delete-device': DeleteDevice,
   'edit-light': EditLight, 'add-light': AddLight, 'test-light': TestLight,
   'light-updated': LightUpdated, 'light-added': LightAdded, products: Products, shelves: Shelves,
+  'shelf-states': ShelfStates, thresholds: Thresholds,
   'test-product-light': TestProductLight, 'shelf-zones': ShelfZones,
   calibration: Calibration, 'device-diagnostics': Diagnostics };
 
-const deviceRoutes = new Set(['gateway', 'devices', 'add-device', 'registered-devices', 'guide', 'preparing-search', 'searching', 'device-found', 'add-camera', 'adding-device', 'device-added', 'no-results', 'search-error', 'confirm-error', 'confirm-device', 'camera-detail', 'aforo-detail', 'edit-aforo', 'aforo-updated', 'edit-device', 'device-updated', 'delete-device', 'edit-light', 'add-light', 'test-light', 'light-updated', 'light-added', 'products', 'shelves', 'test-product-light', 'shelf-zones', 'calibration', 'device-diagnostics']);
+const deviceRoutes = new Set(['gateway', 'devices', 'add-device', 'registered-devices', 'guide', 'preparing-search', 'searching', 'device-found', 'add-camera', 'adding-device', 'device-added', 'no-results', 'search-error', 'confirm-error', 'confirm-device', 'camera-detail', 'aforo-detail', 'edit-aforo', 'aforo-updated', 'edit-device', 'device-updated', 'delete-device', 'edit-light', 'add-light', 'test-light', 'light-updated', 'light-added', 'products', 'shelves', 'thresholds', 'test-product-light', 'shelf-zones', 'calibration', 'device-diagnostics']);
 
 function PublicNavigator() {
   const [route, go] = useState('login');

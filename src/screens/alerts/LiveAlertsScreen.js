@@ -113,11 +113,16 @@ export function LiveAlertsView({ go, branchId, filters, result, error, busy,
       {!result && !error ? <Card title="Cargando alertas…"><Copy muted>Consultando el backend; aún no hay un resultado.</Copy></Card> : null}
       {result ? <>
         <Card title="Cobertura de fuentes" tone="warning">
-          <Copy>Solo la pérdida de heartbeat tiene productor implementado en esta entrega. No identifica por sí sola la causa de la desconexión.</Copy>
-          <Copy muted>{result.monitor?.error ? 'El monitor falló; los estados pueden estar desactualizados.' :
-            result.monitor?.last_success_at ? `Última evaluación: ${result.monitor.last_success_at}` :
-              'El monitor aún no confirmó ninguna evaluación.'}</Copy>
-          <Copy muted>Repisa, discrepancia, ambiente, batería y gateway: generación de alertas pendiente. Una bandeja vacía no significa que estén normales.</Copy>
+          <Copy>Una bandeja vacía no significa que estén normales: solo aparecen las fuentes con productor conectado.</Copy>
+          <Copy muted>{result.monitor?.error ? 'El monitor de heartbeat falló; puede estar desactualizado.' :
+            result.monitor?.last_success_at ? `Heartbeat: ${result.monitor.last_success_at}` :
+              'El monitor de heartbeat aún no confirmó ninguna evaluación.'}</Copy>
+          <Copy muted>{result.visual_monitor?.error ? 'El productor visual falló; no se evaluaron las repisas.' :
+            result.visual_monitor?.last_success_at ? `Repisas: ${result.visual_monitor.last_success_at}` :
+              'El productor visual aún no confirmó ninguna evaluación.'}</Copy>
+          {Object.entries(result.sources || {}).map(([source, state]) =>
+            <Pair key={source} label={typeLabels[source] || source}
+              value={state === 'roi_state_monitor' ? 'Conectada' : 'No conectada'} />)}
         </Card>
         <Action secondary onPress={onLocations}>{locationsVisible ? 'Ocultar ubicaciones' : 'Ver lista de estantes y luces'}</Action>
         {locationsVisible ? <>
