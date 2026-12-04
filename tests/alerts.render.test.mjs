@@ -89,8 +89,8 @@ test('bandeja de producción distingue carga, error, sin sucursal y vacío', () 
   assert.ok(live({ error: 'Error de permisos' }).includes('Error de permisos'));
   const html = live({ result: { items: [], sources: {} } });
   assert.ok(html.includes('Sin alertas registradas para este filtro'));
-  assert.ok(html.includes('generación de alertas pendiente'));
-  assert.ok(html.includes('El monitor aún no confirmó ninguna evaluación'));
+  assert.ok(html.includes('Una bandeja vacía no significa que estén normales'));
+  assert.ok(html.includes('El productor visual aún no confirmó ninguna evaluación'));
   for (const excluded of ['Mapa de calor', 'Pedido sugerido', 'Ver diseño con datos de ejemplo', '8 alertas abiertas']) {
     assert.equal(html.includes(excluded), false, excluded);
   }
@@ -121,5 +121,5 @@ test('ubicaciones son lista de configuración, no plano ni prueba de conexión',
 
 test('monitor fallido no se presenta como evaluación normal', () => {
   const html = live({ result: { items: [], monitor: { error: true } } });
-  assert.ok(html.includes('El monitor falló'));
+  assert.ok(html.includes('El monitor de heartbeat falló'));
 });
