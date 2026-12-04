@@ -20,7 +20,7 @@ export function normalizeRoiOccupancy(value, { branchId, roiId }) {
   return value;
 }
 
-export function roiOccupancyPresentation({ reading, loading, error, fetchedAt }, now = Date.now()) {
+export function roiOccupancyPresentation({ reading, loading, error, fetchedAt, cameraOnline }, now = Date.now()) {
   if (error) return { label: '—', status: 'No se pudo consultar', detail: error, outdated: false };
   if (!reading) return {
     label: '—', status: loading ? 'Cargando…' : 'Sin datos',
@@ -38,11 +38,11 @@ export function roiOccupancyPresentation({ reading, loading, error, fetchedAt },
   // Age is anchored to the API's age, not to the phone's UTC clock.
   const elapsed = Math.max(0, Math.floor((now - fetchedAt) / 1000));
   const age = Math.floor(reading.age_seconds + elapsed);
-  const outdated = reading.status === 'stale' || age >= reading.stale_after_seconds;
+  const outdated = cameraOnline === false || reading.status === 'stale' || age >= reading.stale_after_seconds;
   return {
     label: `${reading.occupancy_pct} %`,
-    status: outdated ? 'Sin actualizar' : 'Lectura reciente',
-    detail: `Recibida en el gateway hace ${age} s. No es la hora de captura.`,
+    status: cameraOnline === false ? 'Sin conexión con la cámara' : outdated ? 'Sin actualizar' : 'Lectura reciente',
+    detail: `Recibida por el equipo principal hace ${age} s. No es la hora de captura.`,
     outdated,
   };
 }

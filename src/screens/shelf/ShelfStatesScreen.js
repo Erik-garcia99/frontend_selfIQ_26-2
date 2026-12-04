@@ -51,14 +51,14 @@ export default function ShelfStatesScreen({ go }) {
   const { states, loading, error, refresh } = useShelfStates({ branchId, accessToken });
 
   return <Screen go={go} active="home">
-    <Head title="Estado de repisas" subtitle="Ocupación visual; no es inventario ni conteo de productos." big />
+    <Head title="Ocupación por cámara" subtitle="Espacio ocupado en las zonas observadas por tus cámaras. No es inventario ni conteo de productos." big />
     {error ? <Info title="No se pudo consultar">{error}</Info> : null}
-    {!branchId ? <Info title="Sin sucursal">Selecciona una sucursal para ver sus repisas.</Info> : null}
-    {loading && !states ? <Info title="Consultando estados">Obteniendo el estado de las repisas…</Info> : null}
-    {states && states.length === 0 ? <Info title="Sin repisas">Todavía no hay zonas configuradas en esta sucursal.</Info> : null}
+    {!branchId ? <Info title="Elige una tienda">Selecciona una tienda para consultar la ocupación por cámara.</Info> : null}
+    {loading && !states ? <Info title="Consultando ocupación">Obteniendo las lecturas de las zonas observadas por tus cámaras…</Info> : null}
+    {states && states.length === 0 ? <Info title="Sin zonas configuradas">Todavía no hay zonas de cámara configuradas en esta tienda.</Info> : null}
     {(states || []).map(state => <StateCard key={state.roi_id} state={state}
       canEdit={canManage(user)} onEdit={() => go('thresholds')} />)}
-    <Primary onPress={refresh} variant="light" loading={loading}>Actualizar estados</Primary>
+    <Primary onPress={refresh} variant="light" loading={loading}>Actualizar lecturas</Primary>
   </Screen>;
 }
 

@@ -3,10 +3,11 @@ import { ErrorNotice, Info, LoadState, Primary, useData } from './DeviceUI';
 import { useRoiOccupancy } from '../../utils/useRoiOccupancy.js';
 import { roiOccupancyPresentation } from '../../utils/roiOccupancy.js';
 import { colors as C } from '../../theme/colors';
+import CameraReadingNotice from '../../components/CameraReadingNotice';
 
-function RoiOccupancyCard({ branchId, roi, accessToken }) {
+function RoiOccupancyCard({ branchId, roi, accessToken, cameraOnline }) {
   const telemetry = useRoiOccupancy({ branchId, roiId: roi.id, accessToken });
-  const view = roiOccupancyPresentation(telemetry, telemetry.now);
+  const view = roiOccupancyPresentation({ ...telemetry, cameraOnline }, telemetry.now);
   return <View style={styles.card}>
     <Text accessibilityRole="header" style={styles.name}>{roi.name || 'Zona'}</Text>
     {roi.product_name ? <Text style={styles.copy}>{roi.product_name}{roi.product_sku ? ` · ${roi.product_sku}` : ''}</Text> : null}
@@ -18,7 +19,7 @@ function RoiOccupancyCard({ branchId, roi, accessToken }) {
     <Text style={styles.copy}>{view.detail}</Text>
     {view.camMoved ?
       <Text style={styles.warning}>La medición está detenida hasta recalibrar esta zona.</Text> :
-      view.outdated ? <Text style={styles.warning}>Último valor conocido; no representa una medición nueva.</Text> : null}
+      <CameraReadingNotice online={cameraOnline} outdated={view.outdated} hasReading={view.label !== '—'} />}
     {telemetry.reading?.config_version != null && telemetry.reading?.calibration_version != null ?
       <Text style={styles.meta}>Configuración {telemetry.reading.config_version} · Calibración {telemetry.reading.calibration_version}</Text> : null}
     <Pressable accessibilityRole="button" accessibilityLabel={`Actualizar ocupación de ${roi.name || 'zona'}`}
@@ -29,7 +30,7 @@ function RoiOccupancyCard({ branchId, roi, accessToken }) {
   </View>;
 }
 
-export default function RoiOccupancyPanel({ branchId, shelfId, accessToken }) {
+export default function RoiOccupancyPanel({ branchId, shelfId, accessToken, cameraOnline }) {
   const state = useData('listRois', { branchId, shelfId });
   const rois = state.data?.rois;
   return <View style={styles.section}>
@@ -38,7 +39,7 @@ export default function RoiOccupancyPanel({ branchId, shelfId, accessToken }) {
     <LoadState state={state}>
       {Array.isArray(rois) ? rois.length ? rois.map((roi) =>
         <RoiOccupancyCard key={`${branchId}:${shelfId}:${roi.id}:${state.data.applied_version}:${roi.calibration_version}:${accessToken}`}
-          branchId={branchId} roi={roi} accessToken={accessToken} />) :
+          branchId={branchId} roi={roi} accessToken={accessToken} cameraOnline={cameraOnline} />) :
         <Info title="Sin zonas">Configura una zona y prepárala desde la app para comenzar a medir.</Info> :
         <ErrorNotice message="No pudimos interpretar la lista de zonas. Intenta actualizarla." />}
       <Primary onPress={state.reload}>Actualizar zonas</Primary>

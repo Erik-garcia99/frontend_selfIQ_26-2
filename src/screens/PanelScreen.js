@@ -34,7 +34,7 @@ export function StoreView({ go, user, onGuide }) {
           <StoreTile title="Estantes" icon="shelves" onPress={() => go('shelves')} soft />
           <StoreTile title="Ver mapa" icon="map" onPress={() => go('map-published')} />
           <StoreTile title="Guía con luz" icon="light" onPress={onGuide} />
-          {access.operations || access.editBranch ? <StoreTile title="Estado de repisas" icon="levels" onPress={() => go('shelf-states')} soft /> : null}
+          {access.operations || access.editBranch ? <StoreTile title="Ocupación por cámara" icon="levels" onPress={() => go('shelf-states')} soft /> : null}
         </View>
       </View>
       {hasOrganization ? <AccountSection title="Organizar la tienda">

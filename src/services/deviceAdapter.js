@@ -44,8 +44,7 @@ function normalizeProduct(value = {}) {
 }
 
 function normalizeShelfProduct(value = {}) {
-  return { ...normalizeProduct(value),
-    physicalConfigured: value.physicalConfigured === true || value.physical_configured === true };
+  return normalizeProduct(value);
 }
 
 function normalizeGateway(value) {

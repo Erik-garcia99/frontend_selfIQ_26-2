@@ -74,6 +74,15 @@ test('stale conserva el último valor y no lo presenta como reciente', () => {
   assert.equal(view.outdated, true);
 });
 
+test('sin conexión con la cámara se avisa aunque la lectura no haya envejecido', () => {
+  const view = roiOccupancyPresentation({
+    reading: reading(), loading: false, error: '', fetchedAt: 1000, cameraOnline: false,
+  }, 1000);
+  assert.equal(view.label, '55 %', 'Conserva el último valor conocido');
+  assert.equal(view.status, 'Sin conexión con la cámara');
+  assert.equal(view.outdated, true);
+});
+
 test('envejece desde age_seconds del servidor incluso sin otra respuesta HTTP', () => {
   assert.equal(presentation(reading(), 46000).outdated, false); // age 59
   assert.equal(presentation(reading(), 47000).outdated, true); // age 60

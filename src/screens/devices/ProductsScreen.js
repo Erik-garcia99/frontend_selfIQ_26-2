@@ -1,15 +1,13 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Shell, ErrorNotice, LoadState, useData, useDevices, FieldCard, Primary, Info, SectionLabel } from './DeviceUI';
 import { describeError } from '../../utils/errorMessages';
 import { useAuth } from '../../context/AuthContext';
 import { canManage } from '../../utils/validation';
 import { colors as C } from '../../theme/colors';
-import PhysicalConfigForm from './PhysicalConfigForm';
 
-function ProductRow({ product, onPress }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Configurar ${product.name}`}
-    onPress={onPress} style={styles.row}>
+function ProductRow({ product }) {
+  return <View style={styles.row}>
     <View style={{ flex: 1 }}>
       <Text style={styles.name}>{product.name}</Text>
       <Text style={styles.sku}>SKU · {product.sku}</Text>
@@ -17,16 +15,16 @@ function ProductRow({ product, onPress }) {
     <Text style={[styles.badge, product.active ? styles.active : styles.inactive]}>
       {product.active ? 'Activo' : 'Inactivo'}
     </Text>
-  </Pressable>;
+  </View>;
 }
 
 export default function ProductsScreen({ go }) {
   const { branchId } = useDevices();
   const { accessToken } = useAuth();
-  return <ProductsWorkspace key={`${branchId}:${accessToken}`} go={go} accessToken={accessToken} />;
+  return <ProductsWorkspace key={`${branchId}:${accessToken}`} go={go} />;
 }
 
-function ProductsWorkspace({ go, accessToken }) {
+function ProductsWorkspace({ go }) {
   const d = useDevices();
   const { user } = useAuth();
   const state = useData('listProducts');
@@ -37,7 +35,6 @@ function ProductsWorkspace({ go, accessToken }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
-  const [selected, setSelected] = useState(null);
 
   const query = search.trim().toLowerCase();
   const products = (state.data || []).filter(product =>
@@ -63,12 +60,7 @@ function ProductsWorkspace({ go, accessToken }) {
     }
   }
 
-  if (selected) return <Shell go={route => route === 'products' ? setSelected(null) : go(route)}
-    title="Configuración física" subtitle={selected.sku} back="products">
-    <PhysicalConfigForm branchId={d.branchId} accessToken={accessToken} product={selected} onClose={() => setSelected(null)} />
-  </Shell>;
-
-  return <Shell go={go} title="Productos" subtitle="Selecciona un producto para configurar medidas y zonas." back="panel">
+  return <Shell go={go} title="Productos" back="panel">
     <TextInput
       accessibilityLabel="Buscar productos"
       value={search}
@@ -91,7 +83,7 @@ function ProductsWorkspace({ go, accessToken }) {
     <LoadState state={state}>
       {products.length === 0
         ? <Info>{query ? 'Ningún producto coincide con la búsqueda.' : 'Todavía no hay productos en esta sucursal.'}</Info>
-        : products.map(product => <ProductRow key={product.id} product={product} onPress={() => setSelected(product)} />)}
+        : products.map(product => <ProductRow key={product.id} product={product} />)}
     </LoadState>
     <Primary variant="light" onPress={state.reload}>Actualizar catálogo</Primary>
 
@@ -103,7 +95,7 @@ function ProductsWorkspace({ go, accessToken }) {
       <Primary variant="light" disabled={busy} onPress={() => { setShowForm(false); setError(''); }}>Cancelar</Primary>
     </> : <Primary onPress={() => { setShowForm(true); setSaved(''); setError(''); }}>Nuevo producto</Primary>}
 
-    <Info>El catálogo y las medidas del producto se comparten en la organización. Las zonas y sus asociaciones pertenecen a la sucursal seleccionada.</Info>
+    <Info>El catálogo se comparte en la organización. Las zonas y sus asociaciones pertenecen a la tienda seleccionada.</Info>
   </Shell>;
 }
 

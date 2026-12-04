@@ -1,5 +1,3 @@
-export const orientations = { upright: 'De pie', sideways: 'De lado', flat: 'Acostado' };
-
 export function numberField(value, label, { integer = false, min = 0, max = 100000, nullable = false } = {}) {
   if (nullable && String(value ?? '').trim() === '') return null;
   const text = String(value ?? '').trim().replace(',', '.');
@@ -9,16 +7,6 @@ export function numberField(value, label, { integer = false, min = 0, max = 1000
     throw new Error(`${label}: valor fuera del rango permitido${integer ? ' o no entero' : ''}.`);
   }
   return number;
-}
-
-export function specBody(draft, version) {
-  if (!orientations[draft.usual_orientation]) throw new Error('Selecciona una orientación.');
-  return {
-    base_version: version,
-    ...Object.fromEntries(['width_mm', 'height_mm', 'depth_mm'].map(name =>
-      [name, numberField(draft[name], 'Dimensiones en mm', { min: Number.MIN_VALUE })])),
-    usual_orientation: draft.usual_orientation,
-  };
 }
 
 export function roiConfigBody(draft, version, productId) {

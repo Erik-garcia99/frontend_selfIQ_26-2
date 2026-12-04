@@ -5,6 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import { deviceAdapter } from '../../services/deviceAdapter';
 import { colors as C } from '../../theme/colors';
 import RoiOccupancyPanel from './RoiOccupancyPanel';
+import CameraReadingNotice from '../../components/CameraReadingNotice';
+import { useCameraConnection } from '../../utils/useCameraConnection';
 
 function photoDate(value) {
   const date = new Date(value);
@@ -40,6 +42,7 @@ function CameraDetail({ go, d, accessToken }) {
   const requesting = useRef(false);
   const branchId = d.branchId;
   const deviceId = device?.id;
+  const { online } = useCameraConnection({ branchId, deviceId, accessToken });
 
   useEffect(() => {
     active.current = true;
@@ -128,6 +131,8 @@ function CameraDetail({ go, d, accessToken }) {
       </View>
 
       {snapshot && <Text style={styles.caption}>Última foto · {photoDate(snapshot.capturedAt)}</Text>}
+      <CameraReadingNotice online={online} outdated={Boolean(snapshotError && snapshot)}
+        hasReading={Boolean(snapshot)} photo />
       <ErrorNotice message={snapshotError} />
 
       {snapshotLoading && <View style={styles.progress} accessibilityLiveRegion="polite">
@@ -140,7 +145,7 @@ function CameraDetail({ go, d, accessToken }) {
       </Primary>
     </View>
 
-    {shelf?.id ? <RoiOccupancyPanel key={`${branchId}:${deviceId}:${shelf.id}`} branchId={branchId} shelfId={shelf.id} accessToken={accessToken} /> : null}
+    {shelf?.id ? <RoiOccupancyPanel key={`${branchId}:${deviceId}:${shelf.id}`} branchId={branchId} shelfId={shelf.id} accessToken={accessToken} cameraOnline={online} /> : null}
 
     <NavRow
       label="Preparar zona"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, PanResponder, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, PanResponder, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Shell, ErrorNotice, LoadState, Primary, Info, NavRow, SectionLabel, useData, useDevices } from './DeviceUI';
 import { useAuth } from '../../context/AuthContext';
 import { deviceAdapter } from '../../services/deviceAdapter';
@@ -240,7 +240,7 @@ export default function ShelfZonesScreen({ go }) {
       const updated = await deviceAdapter.linkShelf({ branchId, deviceId, shelfId, accessToken });
       if (updated?.id) { setShelf(updated); await load(); }
     } catch (failure) {
-      setError(friendlyCameraError(failure, 'No pudimos vincular la repisa. Revisa que tenga sus productos configurados.'));
+      setError(friendlyCameraError(failure, 'No pudimos vincular el estante. Revisa que tenga productos asociados.'));
     }
   }
 
@@ -422,7 +422,7 @@ export default function ShelfZonesScreen({ go }) {
 
   if (!shelf) return <Shell go={go} title="Configurar zonas" back="camera-detail">
     <Info title="Esta cámara no tiene repisa asignada">
-      Crea la repisa en Estantes, asígnale productos y configura su orientación y medidas en Productos. Después vuelve aquí y selecciónala.
+      Crea el estante en Estantes y agrégale productos. Después vuelve aquí y selecciónalo.
     </Info>
     <Primary variant="light" onPress={() => go('shelves')}>Ir a Estantes</Primary>
     <SectionLabel>Repisas disponibles para vincular</SectionLabel>
@@ -449,14 +449,8 @@ export default function ShelfZonesScreen({ go }) {
   </Shell>;
 
   const selectedZone = zones.find((zone) => zone.id === selected) || null;
-  const productsById = new Map((products || []).map(product => [product.id, product]));
-  const missingPhysical = zones.filter(zone => zone.productId && !productsById.get(zone.productId)?.physicalConfigured);
 
   return <Shell go={go} title="Configurar zonas" subtitle={shelf?.name ? `Repisa: ${shelf.name}` : undefined} back="camera-detail" busy={saving || applying}>
-    {missingPhysical.length > 0 ? <Info title="Configura los productos antes de calibrar">
-      Hay zonas con productos sin orientación ni medidas físicas. Ajusta esos datos en Productos para que la calibración use referencias reales.
-      <Primary variant="light" onPress={() => go('products')}>Ir a Productos</Primary>
-    </Info> : null}
     {shelf ? <TouchableOpacity style={styles.editShelfButton} onPress={() => { setShelfNameDraft(shelf.name || ''); setShelfLocationDraft(shelf.location || ''); setEditingShelf(true); }}>
       <Text style={styles.editShelfText}>Editar nombre y ubicación de la repisa</Text>
     </TouchableOpacity> : null}

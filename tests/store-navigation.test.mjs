@@ -144,6 +144,20 @@ test('la barra y los destinos del cliente no cambian en R4', () => {
   assert.deepEqual(routes, ['home', 'search', 'map', 'purchases', 'profile']);
 });
 
+test('la ocupación por cámara tiene un nombre explícito y conserva su ruta', () => {
+  const screen = harness();
+  assert.ok(screen.html().includes('Ocupación por cámara'));
+  assert.equal(screen.html().includes('Estado de repisas'), false);
+  const source = readFileSync(resolve(root, 'screens/shelf/ShelfStatesScreen.js'), 'utf8');
+  assert.ok(source.includes('title="Ocupación por cámara"'));
+  assert.ok(source.includes('Espacio ocupado en las zonas observadas por tus cámaras.'));
+  assert.ok(source.includes('No es inventario ni conteo de productos.'));
+  visit(screen.view(), element => {
+    if (element.type === screen.panel.StoreTile && element.props.title === 'Ocupación por cámara') element.props.onPress();
+  });
+  assert.deepEqual(screen.destinations, ['shelf-states']);
+});
+
 test('las etiquetas para volver se actualizan sin cambiar rutas ni textos ajenos', () => {
   assert.equal(staffBackLabel('Panel'), 'Tienda');
   assert.equal(staffBackLabel('Ajustes'), 'Cuenta');
