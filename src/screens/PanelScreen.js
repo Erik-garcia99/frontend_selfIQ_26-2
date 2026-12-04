@@ -42,6 +42,7 @@ export default function PanelScreen({ go }) {
         <View style={styles.panelGrid}>
           {access.editBranch ? <PanelTile title="Info de la tienda" detail="Horario, rubro, zona horaria y datos." icon={frameIcons.shelves} onPress={() => go('branch-edit')} /> : null}
           {access.operations ? <PanelTile title="Dispositivos" detail="Equipos, búsqueda y configuración." icon={navIcons.settings} onPress={() => go('devices')} /> : null}
+          <PanelTile title="Repisas" detail="Estado visual y umbrales por zona." icon={frameIcons.shelves} onPress={() => go('shelf-states')} />
           {access.operations ? <PanelTile title="Productos" detail="Catálogo usado por estantes y cámaras." icon={frameIcons.inventory} onPress={() => go('products')} /> : null}
         </View>
       </> : null}

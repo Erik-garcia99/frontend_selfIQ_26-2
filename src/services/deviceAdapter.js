@@ -113,6 +113,16 @@ export const deviceAdapter = {
     })), 'No se pudo confirmar el nombre del gateway.');
   },
 
+  async updateDeviceWifi({ gatewayId, accessToken }) {
+    const result = await apiRequest(`/gateways/${encodeURIComponent(gatewayId)}/commands`, {
+      method: 'POST', accessToken, timeout: 70000, body: { command: 'wifi.update' },
+    });
+    if (result?.ok !== true || result.data?.wifi_update_active !== true || result.data?.tcp_activo !== true) {
+      throw new ApiError(result?.error || 'La Raspberry no confirmó la apertura para actualizar Wi-Fi.', 502);
+    }
+    return result.data;
+  },
+
   async startDiscovery({ branchId, gatewayId, accessToken }) {
     const result = await apiRequest(
       `${branchPath(branchId)}/gateways/${encodeURIComponent(gatewayId)}/discovery`,

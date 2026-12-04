@@ -3,16 +3,24 @@ import { colors as C } from '../theme/colors';
 import { layoutStyles as L } from '../theme/layout';
 import { navIcons, clientNavIcons } from '../theme/assets';
 import { useSafeInsets } from './safeArea';
+import { useAlertBadge } from '../utils/useAlertBadge';
+import { badgeLabel } from '../utils/alertBadgeModel';
 
 // Primitivas del rediseño. Todo lo que sigue está medido sobre los frames de
 // Figma: contenedor 374, filas de 58, campos de 52/73, radios 16/20/24.
 
 export function BottomNav({ go, active }) {
-  return <View style={L.nav}>{[['home', 'Inicio'], ['panel', 'Panel'], ['alerts', 'Alertas'], ['settings', 'Ajustes']].map(([id, label]) =>
-    <Pressable key={id} accessibilityRole="button" accessibilityLabel={label} onPress={() => go?.(id)} style={L.navItem}>
+  const { count, markSeen } = useAlertBadge();
+  return <View style={L.nav}>{[['home', 'Inicio'], ['panel', 'Panel'], ['alerts', 'Alertas'], ['settings', 'Ajustes']].map(([id, label]) => {
+    const badge = id === 'alerts' ? badgeLabel(count) : '';
+    return <Pressable key={id} accessibilityRole="button"
+      accessibilityLabel={badge ? `${label}, ${count} nuevas` : label}
+      onPress={() => { if (id === 'alerts') markSeen(); go?.(id); }} style={L.navItem}>
       <Image source={navIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />
       <Text style={[L.navText, active === id && L.navTextActive]}>{label}</Text>
-    </Pressable>)}</View>;
+      {badge ? <View style={L.navBadge}><Text style={L.navBadgeText}>{badge}</Text></View> : null}
+    </Pressable>;
+  })}</View>;
 }
 
 export function ClientBottomNav({ go, active }) {
