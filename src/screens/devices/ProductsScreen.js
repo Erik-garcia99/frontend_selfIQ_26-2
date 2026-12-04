@@ -1,22 +1,17 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { Shell, ErrorNotice, LoadState, useData, useDevices, FieldCard, Primary, Info, SectionLabel } from './DeviceUI';
+import { View } from 'react-native';
+import { useDevices } from './DeviceUI';
 import { describeError } from '../../utils/errorMessages';
 import { useAuth } from '../../context/AuthContext';
 import { canManage } from '../../utils/validation';
-import { colors as C } from '../../theme/colors';
-
-function ProductRow({ product }) {
-  return <View style={styles.row}>
-    <View style={{ flex: 1 }}>
-      <Text style={styles.name}>{product.name}</Text>
-      <Text style={styles.sku}>SKU · {product.sku}</Text>
-    </View>
-    <Text style={[styles.badge, product.active ? styles.active : styles.inactive]}>
-      {product.active ? 'Activo' : 'Inactivo'}
-    </Text>
-  </View>;
-}
+import { useCatalog } from '../../utils/useCatalog';
+import { useDebouncedValue } from '../../utils/useDebouncedValue';
+import {
+  ProductsPage, ProductsSearch, ProductsSection, ProductRow, ProductNotice,
+  ProductsAction, ProductLink, ProductField, ProductSheet,
+  CategoryChips, CategorySheet, ProductsPager,
+} from './ProductsUI';
+import { productsStyles as P } from '../../theme/products';
 
 export default function ProductsScreen({ go }) {
   const { branchId } = useDevices();
@@ -24,11 +19,14 @@ export default function ProductsScreen({ go }) {
   return <ProductsWorkspace key={`${branchId}:${accessToken}`} go={go} />;
 }
 
-function ProductsWorkspace({ go }) {
+export function ProductsWorkspace({ go }) {
   const d = useDevices();
-  const { user } = useAuth();
-  const state = useData('listProducts');
+  const { branchId } = d;
+  const { user, accessToken } = useAuth();
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [page, setPage] = useState(1);
+  const [showCategories, setShowCategories] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [sku, setSku] = useState('');
   const [name, setName] = useState('');
@@ -36,9 +34,28 @@ function ProductsWorkspace({ go }) {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
 
-  const query = search.trim().toLowerCase();
-  const products = (state.data || []).filter(product =>
-    !query || product.name.toLowerCase().includes(query) || product.sku.toLowerCase().includes(query));
+  const q = useDebouncedValue(search.trim(), 250);
+  const catalog = useCatalog({ accessToken, branchId, q, category, page });
+  const manage = canManage(user);
+
+  function changeSearch(value) {
+    setSearch(value);
+    setPage(1);
+  }
+
+  function chooseCategory(value) {
+    setCategory(value);
+    setPage(1);
+    setShowCategories(false);
+  }
+
+  function closeForm() {
+    if (busy) return;
+    setShowForm(false);
+    setSku('');
+    setName('');
+    setError('');
+  }
 
   async function create() {
     if (busy || !sku.trim() || !name.trim()) return;
@@ -51,60 +68,84 @@ function ProductsWorkspace({ go }) {
       setName('');
       setShowForm(false);
       setSaved(`Producto "${result.name}" creado.`);
-      state.reload();
+      setCategory('');
+      setSearch('');
+      setPage(1);
+      catalog.reload();
     } catch (failure) {
-      const info = describeError(failure);
-      setError(info.message);
+      setError(describeError(failure).message);
     } finally {
       setBusy(false);
     }
   }
 
-  return <Shell go={go} title="Productos" back="panel">
-    <TextInput
-      accessibilityLabel="Buscar productos"
-      value={search}
-      onChangeText={setSearch}
-      placeholder="Buscar por nombre o SKU"
-      placeholderTextColor={C.mutedSoft}
-      autoCapitalize="none"
-      style={styles.search}
-    />
+  // El recuento viene del servidor: nunca es un número de muestra.
+  const count = catalog.total === 0 ? ''
+    : q || category
+      ? `${catalog.total} ${catalog.total === 1 ? 'resultado' : 'resultados'}`
+      : `${catalog.total} ${catalog.total === 1 ? 'producto' : 'productos'}`;
+  const filtering = Boolean(q || category);
 
-    {canManage(user) ? <Primary variant="light" onPress={() => {
+  return <ProductsPage go={go} busy={busy}>
+    <ProductsSearch value={search} onChangeText={changeSearch} />
+
+    <CategoryChips categories={catalog.categories} selected={category}
+      onSelect={chooseCategory} onMore={() => setShowCategories(true)} />
+
+    {manage ? <ProductLink label="Probar guía con luz" onPress={() => {
       d.setDraft({ controlBack: 'products' });
       go('test-product-light');
-    }}>Control de LED · ON / OFF</Primary> : null}
+    }} /> : null}
 
-    {saved ? <Info title="Producto creado">{saved}</Info> : null}
-    <ErrorNotice message={error} />
+    {saved ? <ProductNotice title="Producto creado">{saved}</ProductNotice> : null}
 
-    <SectionLabel>Catálogo ({products.length})</SectionLabel>
-    <LoadState state={state}>
-      {products.length === 0
-        ? <Info>{query ? 'Ningún producto coincide con la búsqueda.' : 'Todavía no hay productos en esta sucursal.'}</Info>
-        : products.map(product => <ProductRow key={product.id} product={product} />)}
-    </LoadState>
-    <Primary variant="light" onPress={state.reload}>Actualizar catálogo</Primary>
+    <ProductsSection title="Catálogo" count={count}>
+      {catalog.loading
+        ? <ProductNotice title="Cargando catálogo">Estamos consultando los productos de tu tienda.</ProductNotice>
+        : catalog.error
+          ? <>
+            <ProductNotice title="No pudimos cargar el catálogo">Revisa tu conexión y vuelve a intentarlo.</ProductNotice>
+            <View style={P.pad}><ProductsAction secondary onPress={catalog.reload}>Reintentar</ProductsAction></View>
+          </>
+          : catalog.items.length === 0
+            ? <ProductNotice title={filtering ? 'Ningún producto coincide' : 'Todavía no hay productos'}>
+              {filtering ? 'Prueba con otro nombre o categoría.' : 'Cuando agregues productos, aparecerán aquí.'}
+            </ProductNotice>
+            : <>
+              {catalog.items.map((product, index) => <ProductRow key={product.id} product={product} separated={index > 0} />)}
+              <View style={P.pad}>
+                <ProductsPager page={page} totalPages={catalog.totalPages}
+                  onPrevious={() => setPage(value => Math.max(1, value - 1))}
+                  onNext={() => setPage(value => Math.min(catalog.totalPages, value + 1))} />
+              </View>
+            </>}
+    </ProductsSection>
 
-    <SectionLabel>Agregar producto</SectionLabel>
-    {showForm ? <>
-      <FieldCard label="SKU" value={sku} onChangeText={value => { setSku(value); setSaved(''); }} placeholder="Ej. SKU-001" editable={!busy} autoCapitalize="characters" />
-      <FieldCard label="Nombre del producto" value={name} onChangeText={value => { setName(value); setSaved(''); }} placeholder="Ej. Agua natural 600 ml" editable={!busy} />
-      <Primary loading={busy} loadingLabel="Guardando…" disabled={busy || !sku.trim() || !name.trim()} onPress={create}>Guardar producto</Primary>
-      <Primary variant="light" disabled={busy} onPress={() => { setShowForm(false); setError(''); }}>Cancelar</Primary>
-    </> : <Primary onPress={() => { setShowForm(true); setSaved(''); setError(''); }}>Nuevo producto</Primary>}
+    <ProductsAction secondary onPress={catalog.reload} disabled={catalog.loading}>Actualizar</ProductsAction>
 
-    <Info>El catálogo se comparte en la organización. Las zonas y sus asociaciones pertenecen a la tienda seleccionada.</Info>
-  </Shell>;
+    {manage ? <>
+      <ProductsAction onPress={() => { setShowForm(true); setError(''); setSaved(''); }} disabled={busy}>
+        Nuevo producto
+      </ProductsAction>
+      <ProductSheet visible={showForm} title="Nuevo producto" onClose={closeForm} busy={busy}>
+        {error ? <ProductNotice title="No se pudo guardar">{error}</ProductNotice> : null}
+        <ProductField label="SKU" value={sku} onChangeText={value => { setSku(value); setError(''); }}
+          placeholder="Ej. SKU-001" editable={!busy} autoCapitalize="characters" />
+        <ProductField label="Nombre del producto" value={name} onChangeText={value => { setName(value); setError(''); }}
+          placeholder="Ej. Agua natural 600 ml" editable={!busy} />
+        <ProductsAction loading={busy} loadingLabel="Guardando…"
+          disabled={busy || !sku.trim() || !name.trim()} onPress={create}>
+          Guardar producto
+        </ProductsAction>
+        <ProductsAction secondary disabled={busy} onPress={closeForm}>Cancelar</ProductsAction>
+      </ProductSheet>
+    </> : null}
+
+    <CategorySheet visible={showCategories} categories={catalog.categories} selected={category}
+      onSelect={chooseCategory} onClose={() => setShowCategories(false)} />
+
+    <ProductNotice title="Sobre el catálogo">
+      Los productos son los mismos en todas tus tiendas. Las repisas y luces se configuran por tienda.
+    </ProductNotice>
+  </ProductsPage>;
 }
-
-const styles = StyleSheet.create({
-  search: { height: 52, backgroundColor: C.field, borderRadius: 16, borderWidth: 1, borderColor: C.border, paddingHorizontal: 16, color: C.ink, fontSize: 15 },
-  row: { backgroundColor: C.white, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-  name: { color: C.ink, fontSize: 15, fontWeight: '600' },
-  sku: { color: C.muted, fontSize: 12, marginTop: 3 },
-  badge: { fontSize: 11, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, overflow: 'hidden' },
-  active: { color: C.online, backgroundColor: C.navy },
-  inactive: { color: C.muted, backgroundColor: C.border },
-});
