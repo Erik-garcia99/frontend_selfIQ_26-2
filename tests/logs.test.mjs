@@ -52,7 +52,7 @@ test('la URL de la lista lleva ? aunque no haya filtros', async () => {
   assert.equal(path(), '/branches/b1/logs/nodes/n1?offset=0&limit=50');
 });
 
-test('la bitácora es consultable, filtrable y exportable desde Panel', () => {
+test('el historial de cambios sigue siendo consultable, filtrable y exportable desde Tienda', () => {
   const screen = source('../src/screens/admin/LogsScreen.js');
   for (const label of ['Buscar', 'Ver todo el historial', 'Descargar CSV', 'Ver solo este nodo']) {
     assert.ok(screen.includes(label), `Falta ${label}`);
@@ -69,7 +69,7 @@ test('la bitácora es consultable, filtrable y exportable desde Panel', () => {
   const navigator = source('../src/app/AppNavigator.js');
   assert.ok(navigator.includes('logs: Logs'));
   const panel = source('../src/screens/PanelScreen.js');
-  assert.ok(panel.includes('Bitácora'));
+  assert.ok(panel.includes('Historial de cambios'));
   assert.ok(panel.includes("go('logs')"));
   const access = source('../src/utils/staffAccess.js');
   assert.ok(access.includes("route === LOGS_ROUTE"), 'Ruta oculta a quien no administra');

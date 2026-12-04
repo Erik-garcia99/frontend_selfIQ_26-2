@@ -1,23 +1,33 @@
 import { Image, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { colors as C } from '../theme/colors';
 import { layoutStyles as L } from '../theme/layout';
-import { navIcons, clientNavIcons } from '../theme/assets';
+import { clientNavIcons } from '../theme/assets';
 import { useSafeInsets } from './safeArea';
 import { useAlertBadge } from '../utils/useAlertBadge';
 import { badgeLabel } from '../utils/alertBadgeModel';
+import { homeStyles as H } from '../theme/home';
+import { styles as legacyNavStyles } from '../theme/styles';
+import { STAFF_TABS, staffBackLabel } from '../utils/staffNavigation';
+import StaffTabIcon from './StaffTabIcon';
 
 // Primitivas del rediseño. Todo lo que sigue está medido sobre los frames de
 // Figma: contenedor 374, filas de 58, campos de 52/73, radios 16/20/24.
 
-export function BottomNav({ go, active }) {
+export function BottomNav({ go, active, appearance, disabled = false }) {
+  const soft = appearance === 'soft';
+  const floating = appearance === 'floating';
   const { count, markSeen } = useAlertBadge();
-  return <View style={L.nav}>{[['home', 'Inicio'], ['panel', 'Panel'], ['alerts', 'Alertas'], ['settings', 'Ajustes']].map(([id, label]) => {
+  return <View style={soft ? H.navigation : floating ? legacyNavStyles.nav : L.nav}>{STAFF_TABS.map(([id, label]) => {
     const badge = id === 'alerts' ? badgeLabel(count) : '';
     return <Pressable key={id} accessibilityRole="button"
+      disabled={disabled} accessibilityState={{ selected: active === id, disabled }}
       accessibilityLabel={badge ? `${label}, ${count} nuevas` : label}
-      onPress={() => { if (id === 'alerts') markSeen(); go?.(id); }} style={L.navItem}>
-      <Image source={navIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />
-      <Text style={[L.navText, active === id && L.navTextActive]}>{label}</Text>
+      onPress={() => { if (disabled) return; if (id === 'alerts') markSeen(); go?.(id); }}
+      style={soft ? H.navItem : floating ? [legacyNavStyles.navItem, active === id && legacyNavStyles.navSelected] : L.navItem}>
+      {soft ? <View style={[H.navIconWrap, active === id && H.navSelected]}><StaffTabIcon name={id} /></View>
+        : <StaffTabIcon name={id} color={active === id ? C.navActive : C.navIdle} />}
+      <Text style={soft ? [H.navText, active === id && H.navTextSelected]
+        : floating ? legacyNavStyles.navText : [L.navText, active === id && L.navTextActive]}>{label}</Text>
       {badge ? <View style={L.navBadge}><Text style={L.navBadgeText}>{badge}</Text></View> : null}
     </Pressable>;
   })}</View>;
@@ -54,8 +64,9 @@ export function AuthScreen({ children }) {
 }
 
 export function Head({ title, subtitle, back, onBack, big = false }) {
-  return <View>{back ? <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${back}`} onPress={onBack} style={L.backLinkWrap}>
-    <Text style={L.backLink}>‹  {back}</Text></Pressable> : null}
+  const backLabel = staffBackLabel(back);
+  return <View>{back ? <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${backLabel}`} onPress={onBack} style={L.backLinkWrap}>
+    <Text style={L.backLink}>‹  {backLabel}</Text></Pressable> : null}
     <Text accessibilityRole="header" style={big ? L.h1 : L.h2}>{title}</Text>
     {subtitle ? <Text style={L.subtitle}>{subtitle}</Text> : null}</View>;
 }

@@ -86,7 +86,7 @@ export default function PeopleScreen({ go }) {
 
   const load = useCallback(async () => {
     if (!branchId) {
-      setError('Selecciona una sucursal en el Panel para ver el personal.');
+      setError('Elige una sucursal desde la pestaña Tienda.');
       return;
     }
     setLoading(true); setError('');

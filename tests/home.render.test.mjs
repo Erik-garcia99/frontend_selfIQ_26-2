@@ -33,8 +33,10 @@ function loadSource(filename) {
       useDevices: () => ({ branchId: branch.id, branches: [branch] }),
     };
     if (path.endsWith('/context/AuthContext.js')) return { useAuth: () => ({ user: { role: 'owner' } }) };
+    if (path.endsWith('/utils/useAlertBadge.js')) return { useAlertBadge: () => ({ count: 0, markSeen: () => {} }) };
     if (path.endsWith('/utils/useTemperature.js')) return { useTemperature: () => reading };
     if (path.endsWith('/utils/useOccupancy.js')) return { useOccupancy: () => reading };
+    if (path.endsWith('/utils/useShelfStates.js')) throw new Error('Inicio ya no debe consultar el estado de repisas');
     if (path.endsWith('/components/safeArea.js')) return { useSafeInsets: () => ({ bottom: 0 }) };
     if (/\.(png|jpg|jpeg)$/.test(path)) return { uri: 'test-asset.png', width: 24, height: 24 };
     return loadSource(path);
@@ -65,7 +67,7 @@ const readings = (overrides = {}) => render(HomeReadingsView, {
 
 test('Inicio conserva navegación sin resúmenes ficticios ni jerga', () => {
   const html = render(HomeScreen, { go: () => {} });
-  for (const label of ['Inicio', 'Tienda Centro', 'Equipos', 'Alertas', 'Administrar tienda', 'Mi cuenta', 'Panel', 'Ajustes']) {
+  for (const label of ['Inicio', 'Tienda Centro', 'Estantes', 'Ver mapa', 'Equipos', 'Alertas', 'Tienda', 'Cuenta']) {
     assert.ok(html.includes(label), label);
   }
   for (const label of ['Sin alertas', 'Inventario', 'Operativo', 'Hola,', 'HTTP', 'Gateway', 'Nodo']) {
@@ -82,7 +84,7 @@ test('sin tienda se pide elegirla, sin inventar lecturas', () => {
 test('personal sin permisos no recibe el acceso a equipos', () => {
   const html = render(HomeView, { user: { role: 'employee' }, go: () => {}, branchId: branch.id });
   assert.equal(html.includes('Equipos'), false);
-  assert.ok(html.includes('Mi cuenta'));
+  assert.ok(html.includes('Cuenta'));
 });
 
 test('lectura válida muestra valor y fecha sin afirmar que el aforo sea adecuado', () => {
@@ -142,8 +144,11 @@ test('los accesos compactos ejecutan su acción sin un paso intermedio', () => {
 
 test('la barra de Inicio conserva destinos y selección con su nueva apariencia', () => {
   const { Nav } = loadSource(fileURLToPath(new URL('../src/components/ui.js', import.meta.url)));
+  const { BottomNav } = loadSource(fileURLToPath(new URL('../src/components/layout.js', import.meta.url)));
   const destinations = [];
-  const nav = Nav({ active: 'home', go: route => destinations.push(route), appearance: 'home' });
+  const wrapper = Nav({ active: 'home', go: route => destinations.push(route), appearance: 'home' });
+  assert.equal(wrapper.type, BottomNav);
+  const nav = BottomNav(wrapper.props);
   const buttons = React.Children.toArray(nav.props.children);
   assert.equal(buttons.length, 4);
   for (const [index, button] of buttons.entries()) {
@@ -151,7 +156,7 @@ test('la barra de Inicio conserva destinos y selección con su nueva apariencia'
     button.props.onPress();
   }
   assert.deepEqual(destinations, ['home', 'panel', 'alerts', 'settings']);
-  const original = Nav({ active: 'home', go: () => {} });
+  const original = BottomNav(Nav({ active: 'home', go: () => {} }).props);
   assert.notDeepEqual(original.props.style, nav.props.style);
 });
 
@@ -201,4 +206,27 @@ test('temperatura muestra solo una lectura reciente y oculta valores viejos, err
     assert.equal(html.includes('23.5'), false);
     assert.ok(html.includes('d="M5 12h2"'));
   }
+});
+
+test('Inicio no muestra un resumen de estantes debajo de temperatura y conserva su atajo', () => {
+  const html = render(HomeScreen, { go: () => {} });
+  assert.equal((html.match(/>Estantes</g) || []).length, 1);
+  for (const text of ['Estantes:', 'zona por revisar', 'zonas por revisar', 'Sin zonas configuradas', 'Hay lecturas pendientes']) {
+    assert.equal(html.includes(text), false, text);
+  }
+});
+
+test('Inicio ofrece los cuatro atajos acordados para quien puede administrar equipos', () => {
+  const destinations = [];
+  const tree = HomeView({ user: { role: 'owner' }, branchId: branch.id, go: (route, params) => destinations.push([route, params]) });
+  function visit(node) {
+    if (!React.isValidElement(node)) return;
+    if (node.type === QuickTile) node.props.onPress();
+    React.Children.forEach(node.props.children, visit);
+  }
+  visit(tree);
+  assert.deepEqual(destinations, [
+    ['shelves', { back: 'home' }], ['map-published', { back: 'home' }],
+    ['devices', undefined], ['alerts', undefined],
+  ]);
 });

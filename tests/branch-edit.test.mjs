@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {
   branchCustomerStatus,
   branchStaffStatus,
+  branchOpeningStatus,
   evaluateBranchScheduleClient,
   formatOperatingDays,
   isValidTime24,
@@ -106,11 +107,30 @@ test('AppNavigator, Panel, Settings, BranchSwitcher y CustomerHome cablean edici
   assert.ok(panel.includes("go('branch-edit')"));
 
   const settings = fs.readFileSync(new URL('../src/screens/settings/SettingsScreen.js', import.meta.url), 'utf8');
-  assert.ok(settings.includes("go('branch-edit')"));
+  assert.equal(settings.includes("go('branch-edit')"), false, 'La información de tienda tiene su acceso principal en Tienda');
 
   const switcher = fs.readFileSync(new URL('../src/components/BranchSwitcher.js', import.meta.url), 'utf8');
-  assert.ok(switcher.includes('branchStaffStatus'));
+  assert.ok(switcher.includes('branchOpeningStatus'));
 
   const customerHome = fs.readFileSync(new URL('../src/screens/customer/CustomerHomeScreen.js', import.meta.url), 'utf8');
   assert.ok(customerHome.includes('branchCustomerStatus'));
+});
+
+test('el selector distingue horario de conexión del equipo principal', () => {
+  const open = branchOpeningStatus({ is_open: true, is_online: false, gateway_online: false });
+  assert.equal(open.label, 'Abierta');
+  assert.equal(open.tone, 'open');
+  const closed = branchOpeningStatus({ is_open: false, gateway_online: true });
+  assert.equal(closed.label, 'Cerrada');
+  assert.equal(closed.tone, 'closed');
+  assert.equal(branchOpeningStatus({ schedule_status: 'open' }).label, 'Abierta');
+  assert.equal(branchOpeningStatus({ schedule_status: 'temporarily_closed' }).detail, 'Cerrada temporalmente');
+});
+
+test('sin horario o con consulta pendiente/fallida no inventa apertura ni cierre', () => {
+  assert.equal(branchOpeningStatus({ schedule_status: 'unconfigured', is_online: true }).label, 'Sin horario');
+  assert.equal(branchOpeningStatus({ is_online: true }).tone, 'neutral');
+  assert.equal(branchOpeningStatus(null).tone, 'neutral');
+  assert.equal(branchOpeningStatus({ is_open: true }, { loading: true }).label, 'Consultando…');
+  assert.equal(branchOpeningStatus({ is_open: true }, { error: 'HTTP 500' }).tone, 'neutral');
 });

@@ -10,6 +10,7 @@ import { deviceAdapter } from '../../services/deviceAdapter';
 import { useRoiOccupancy } from '../../utils/useRoiOccupancy.js';
 import { roiOccupancyPresentation } from '../../utils/roiOccupancy.js';
 import { colors as C } from '../../theme/colors';
+import { storeReturnRoute } from '../../utils/staffNavigation';
 
 // Hub de repisa (ME-7 + ME-8, Parte A). Una sola tarjeta expandible reúne
 // productos previstos, luces guía y cámara. No hay pantalla de detalle ni
@@ -567,7 +568,7 @@ export default function ShelvesScreen({ go, params }) {
     } finally { setBusy(false); }
   }
 
-  return <Shell go={go} title="Estantes"
+  return <Shell go={go} title="Estantes" back={storeReturnRoute(params)}
     subtitle={manage ? 'Repisas, productos, luces y cámara en un solo lugar' : 'Consulta repisas, productos y luces'}>
     <ErrorNotice message={error} />
     {saved ? <Info title="Listo">{saved}</Info> : null}

@@ -1,66 +1,83 @@
-import { useState } from 'react';
-import { Screen, Head, Identity, FieldCard, Info, Primary } from '../../components/layout';
-import { Message } from '../../components/ui';
-import { FeedbackDialog } from '../../components/FeedbackDialog';
+import { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { AccountPage, AccountField, AccountSave } from '../../components/account';
 import { useAuth } from '../../context/AuthContext';
 import { updateProfile } from '../../services/settingsService';
 import { useAsyncAction } from '../../utils/useAsyncAction';
-import { describeError } from '../../utils/errorMessages';
-import { isEmail, roleLabel } from '../../utils/validation';
+import { profilePayload, profileSaveError, profileValues, validateProfile } from '../../utils/profileForm';
+import { accountStyles as S } from '../../theme/account';
 
 export default function ProfileSettingsScreen({ go }) {
   const { user, accessToken, refreshUser } = useAuth();
-  const [form, setForm] = useState({
-    first_name: user?.first_name || '',
-    last_name: user?.last_name || '',
-    email: user?.email || '',
-    phone_number: user?.phone_number || '',
-  });
-  const [feedback, setFeedback] = useState(null);
-  const task = useAsyncAction();
-  const update = (key) => (value) => setForm((old) => ({ ...old, [key]: value }));
-  const name = [form.first_name, form.last_name].filter(Boolean).join(' ') || '—';
+  return <ProfileForm key={user?.id || 'profile'} user={user} accessToken={accessToken} refreshUser={refreshUser} go={go} />;
+}
 
-  const submit = async () => {
-    if (!form.first_name.trim() || !form.last_name.trim()) return task.setError('Completa nombres y apellidos.');
-    if (!isEmail(form.email)) return task.setError('Escribe un correo electrónico válido.');
-    const result = await task.run(() => updateProfile({
-      first_name: form.first_name.trim(),
-      last_name: form.last_name.trim(),
-      email: form.email.trim().toLowerCase(),
-      phone_number: form.phone_number.trim() || null,
-    }, accessToken));
-    if (!result) {
-      const info = describeError(task.getFailure());
-      task.setError('');
-      return setFeedback({ variant: 'error', ...info, actionLabel: 'Corregir datos', onClose: () => setFeedback(null) });
-    }
-    setForm({
-      first_name: result.first_name,
-      last_name: result.last_name,
-      email: result.email,
-      phone_number: result.phone_number || '',
-    });
-    await refreshUser().catch(() => {});
-    setFeedback({ variant: 'success', title: 'Datos guardados', message: 'Tu perfil se actualizó correctamente.',
-      actionLabel: 'Entendido', onClose: () => setFeedback(null) });
+export function ProfileForm({ user, accessToken, refreshUser, go }) {
+  const [form, setForm] = useState(() => profileValues(user));
+  const [errors, setErrors] = useState({});
+  const [feedback, setFeedback] = useState(null);
+  const [pending, setPending] = useState(false);
+  const task = useAsyncAction();
+  const saving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  const update = key => value => {
+    setForm(old => ({ ...old, [key]: value }));
+    setErrors(old => ({ ...old, [key]: '' }));
+    setFeedback(null);
   };
 
-  return <Screen go={go} active="settings">
-    <Head title="Datos personales" back="Ajustes" onBack={() => go('settings')} subtitle="Consulta y actualiza la información de tu cuenta." />
-    <Identity name={name} detail={`${roleLabel(user)}${form.email ? ` · ${form.email}` : ''}`} />
-    <FieldCard label="Nombres" value={form.first_name} onChangeText={update('first_name')} editable={!task.loading} autoCapitalize="words" />
-    <FieldCard label="Apellidos" value={form.last_name} onChangeText={update('last_name')} editable={!task.loading} autoCapitalize="words" />
-    <FieldCard label="Correo electrónico" value={form.email} onChangeText={update('email')} editable={!task.loading}
-      keyboardType="email-address" autoCapitalize="none" />
-    <FieldCard label="Teléfono" value={form.phone_number} onChangeText={update('phone_number')} editable={!task.loading}
-      placeholder="Sin teléfono registrado" keyboardType="phone-pad" autoCapitalize="none" />
-    <Message error={task.error} />
-    <Info title={`${roleLabel(user)}${user?.branch_id ? ` · ${String(user.branch_id).slice(0, 8)}…` : ''}`}>
-      La sucursal y el rol los gestiona tu administrador. Si cambias el correo, deberás usarlo en tu próximo inicio de sesión.
-    </Info>
-    <Primary tall loading={task.loading} onPress={submit}>Guardar cambios</Primary>
-    <FeedbackDialog visible={Boolean(feedback)} variant={feedback?.variant} title={feedback?.title} message={feedback?.message}
-      code={feedback?.code} hint={feedback?.hint} actionLabel={feedback?.actionLabel} onClose={feedback?.onClose} />
-  </Screen>;
+  const submit = async () => {
+    if (saving.current) return;
+    const nextErrors = validateProfile(form);
+    setErrors(nextErrors);
+    setFeedback(null);
+    if (Object.keys(nextErrors).length) return;
+    saving.current = true;
+    setPending(true);
+    try {
+      const result = await task.run(() => updateProfile(profilePayload(form), accessToken));
+      if (!mounted.current) return;
+      if (!result) {
+        setFeedback({ error: true, message: profileSaveError(task.getFailure()) });
+        return;
+      }
+      setForm(profileValues(result));
+      // El guardado ya se confirmó; un fallo al releer la cuenta no lo deshace.
+      await refreshUser().catch(() => {});
+      if (mounted.current) setFeedback({ message: 'Cambios guardados.' });
+    } finally {
+      saving.current = false;
+      if (mounted.current) setPending(false);
+    }
+  };
+
+  const busy = pending || task.loading;
+  return <AccountPage title="Datos personales" go={go} back busy={busy}>
+    <View style={S.section}>
+      <Text accessibilityRole="header" style={S.sectionTitle}>Tu nombre</Text>
+      <View style={S.formGroup}>
+        <AccountField label="Nombres" value={form.first_name} onChangeText={update('first_name')}
+          error={errors.first_name} editable={!busy} autoCapitalize="words" autoComplete="given-name" />
+        <AccountField label="Apellidos" value={form.last_name} onChangeText={update('last_name')}
+          error={errors.last_name} editable={!busy} autoCapitalize="words" autoComplete="family-name" />
+      </View>
+    </View>
+    <View style={S.section}>
+      <Text accessibilityRole="header" style={S.sectionTitle}>Contacto</Text>
+      <View style={S.formGroup}>
+        <AccountField label="Correo electrónico" value={form.email} onChangeText={update('email')}
+          hint="Si lo cambias, úsalo para entrar a tu cuenta." error={errors.email}
+          editable={!busy} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" />
+        <AccountField label="Teléfono (opcional)" value={form.phone_number} onChangeText={update('phone_number')}
+          editable={!busy} keyboardType="phone-pad" autoCapitalize="none" autoComplete="tel" />
+      </View>
+    </View>
+    {feedback ? <View accessibilityRole={feedback.error ? 'alert' : undefined} accessibilityLiveRegion="polite"
+      style={[S.feedback, feedback.error && S.feedbackError]}>
+      <Text style={[S.feedbackTitle, feedback.error && S.dangerText]}>{feedback.message}</Text>
+    </View> : null}
+    <AccountSave loading={busy} onPress={submit} />
+  </AccountPage>;
 }

@@ -1,0 +1,41 @@
+import { StyleSheet } from 'react-native';
+import { homeTokens as T } from './home';
+
+export const liveAlertTokens = { ...T, danger: '#B3261E', dangerSoft: '#FCEDEA', warning: '#835500', warningSoft: '#FFF3D8' };
+const A = liveAlertTokens;
+export const liveAlertStyles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: A.background },
+  scroll: { flex: 1 },
+  content: { padding: 16, paddingBottom: 24, gap: 20 },
+  header: { gap: 12 },
+  title: { color: A.text, fontSize: 32, lineHeight: 38, fontWeight: '600', letterSpacing: -1 },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  card: { backgroundColor: A.surface, borderRadius: 24, padding: 20, gap: 12 },
+  soft: { backgroundColor: A.soft },
+  warning: { backgroundColor: A.warningSoft },
+  danger: { backgroundColor: A.dangerSoft },
+  heading: { color: A.text, fontSize: 18, lineHeight: 24, fontWeight: '600' },
+  text: { color: A.text, fontSize: 16, lineHeight: 24 },
+  muted: { color: A.secondary, fontSize: 14, lineHeight: 20 },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  badge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: A.soft },
+  badgeText: { color: A.primary, fontSize: 13, fontWeight: '600' },
+  criticalText: { color: A.danger },
+  warningText: { color: A.warning },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 48, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: A.surface, justifyContent: 'center' },
+  chipSelected: { backgroundColor: A.primary },
+  chipText: { color: A.primary, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  chipTextSelected: { color: A.onPrimary },
+  button: { minHeight: 48, alignSelf: 'flex-start', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: A.primary, justifyContent: 'center' },
+  buttonSecondary: { backgroundColor: A.soft },
+  buttonText: { color: A.onPrimary, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  buttonSecondaryText: { color: A.primary },
+  disclosure: { minHeight: 48, flexDirection: 'row', gap: 12, alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
+  disclosureText: { flex: 1, color: A.primary, fontSize: 16, fontWeight: '500' },
+  filterGroup: { gap: 12 },
+  sectionLabel: { color: A.text, fontSize: 14, fontWeight: '600' },
+  detail: { gap: 4 },
+  pressed: { opacity: 0.65 },
+  disabled: { opacity: 0.5 },
+});

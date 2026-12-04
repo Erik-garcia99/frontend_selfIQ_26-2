@@ -104,6 +104,7 @@ function loadSource(filename) {
   mod.paths = Module._nodeModulePaths(dirname(filename));
   mod.require = id => {
     if (id === 'react-native') return require('react-native-web');
+    if (id === 'react-native-svg') return { __esModule: true, default: 'svg', Path: 'path' };
     if (!id.startsWith('.')) return require(id);
     let path = resolve(dirname(filename), id);
     if (!extname(path)) path += '.js';

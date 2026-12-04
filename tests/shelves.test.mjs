@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { storeReturnRoute } from '../src/utils/staffNavigation.js';
 
 const require = createRequire(import.meta.url);
 const expoRequire = createRequire(require.resolve('expo/package.json'));
@@ -30,7 +31,7 @@ const data = {
 };
 const wrap = ({ children }) => React.createElement('div', null, children);
 const ui = {
-  Shell: ({ title, children }) => React.createElement('main', null, title, children),
+  Shell: ({ title, children, back }) => React.createElement('main', { 'data-return': back }, title, children),
   Copy: wrap, SectionLabel: wrap, FieldCard: wrap,
   Info: ({ title, children }) => React.createElement('section', null, title, children),
   Primary: ({ children, disabled }) => React.createElement('button', { disabled }, children),
@@ -57,6 +58,7 @@ function load(name) {
     if (id === '../../utils/errorMessages') return { describeError: error => ({ message: error.message }) };
     if (id === '../../context/AuthContext') return { useAuth: () => ({ user: { role: 'owner' } }) };
     if (id === '../../utils/validation') return { canManage: () => true };
+    if (id === '../../utils/staffNavigation') return { storeReturnRoute };
     if (id === '../../theme/colors') return { colors: { field: '#fff', border: '#ddd', navy: '#001D39', muted: '#587991', text: '#0A4174', blue: '#7BBDE8' } };
     return require(id);
   };
@@ -178,4 +180,12 @@ test('La cámara exige configuración física y permite ligar una repisa existen
   assert.ok(zones.includes('linkShelf(item.id)'));
   assert.ok(zones.includes('Configura los productos antes de calibrar'));
   assert.ok(!zones.includes("name: 'Repisa principal'"), 'Ya no se crea una repisa vacía al vuelo');
+});
+
+test('Estantes vuelve a Inicio desde su atajo y a Tienda desde su acceso principal', () => {
+  const Shelves = load('ShelvesScreen');
+  const home = renderToStaticMarkup(React.createElement(Shelves, { go: () => {}, params: { back: 'home' } }));
+  const store = renderToStaticMarkup(React.createElement(Shelves, { go: () => {} }));
+  assert.ok(home.includes('data-return="home"'));
+  assert.ok(store.includes('data-return="panel"'));
 });

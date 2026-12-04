@@ -1,28 +1,21 @@
-import { Text, View } from 'react-native';
-import { Screen, Head, Identity, SectionLabel, NavRow } from '../../components/layout';
+import { Pressable, Text } from 'react-native';
+import { AccountPage, AccountIdentity, AccountSection, AccountRow, AccountIcon } from '../../components/account';
 import { useAuth } from '../../context/AuthContext';
-import { canEditBranch, canManage, roleLabel } from '../../utils/validation';
 import { APP_NAME, APP_VERSION } from '../../config/appInfo';
-import { layoutStyles as L } from '../../theme/layout';
+import { accountStyles as S } from '../../theme/account';
 
 export default function SettingsScreen({ go }) {
   const { user } = useAuth();
-  const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.email || 'Mi cuenta';
-  return <Screen go={go} active="settings">
-    <Head big title="Ajustes" subtitle="Preferencias de tu cuenta" />
-    <Identity name={name} detail={`${roleLabel(user)}${user?.email ? ` · ${user.email}` : ''}`} />
-    <SectionLabel>Cuenta y aplicación</SectionLabel>
-    <NavRow label="Datos personales" onPress={() => go('settings-profile')} />
-    <NavRow label="Notificaciones" onPress={() => go('settings-notifications')} />
-    <NavRow label="Seguridad y contraseña" onPress={() => go('settings-security')} />
-    {canManage(user) ? <>
-      <SectionLabel>Administración</SectionLabel>
-      {canEditBranch(user) ? <NavRow label="Información de la tienda" detail="Nombre, horario, rubro y zona horaria" onPress={() => go('branch-edit')} /> : null}
-      <NavRow label="Tokens de acceso" detail="Generar o reemplazar tokens" onPress={() => go('tokens')} />
-      <NavRow label="Personal y permisos" onPress={() => go('panel')} />
-    </> : null}
-    <View style={{ height: 28 }} />
-    <NavRow label="Cerrar sesión" danger onPress={() => go('settings-logout')} />
-    <Text style={[L.note, { marginTop: 12 }]}>{APP_NAME} · v{APP_VERSION}</Text>
-  </Screen>;
+  return <AccountPage title="Mi cuenta" go={go}>
+    <AccountIdentity user={user} />
+    <AccountSection title="Tu cuenta">
+      <AccountRow label="Datos personales" icon="person" onPress={() => go('settings-profile')} />
+      <AccountRow label="Notificaciones" icon="bell" onPress={() => go('settings-notifications')} />
+      <AccountRow label="Seguridad y contraseña" icon="lock" onPress={() => go('settings-security')} last />
+    </AccountSection>
+    <Pressable accessibilityRole="button" onPress={() => go('settings-logout')} style={({ pressed }) => [S.logout, pressed && S.pressed]}>
+      <AccountIcon name="logout" danger /><Text style={[S.rowLabel, S.dangerText]}>Cerrar sesión</Text>
+    </Pressable>
+    <Text style={S.version}>{APP_NAME} · v{APP_VERSION}</Text>
+  </AccountPage>;
 }

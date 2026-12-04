@@ -111,6 +111,28 @@ export function evaluateBranchScheduleClient(branch, now = new Date()) {
   };
 }
 
+// El horario de la tienda no depende de la conexión de su equipo principal.
+export function branchOpeningStatus(branch, { loading = false, error = '' } = {}) {
+  if (error) return { tone: 'neutral', label: 'Sin información', detail: 'No se pudo actualizar' };
+  if (loading) return { tone: 'neutral', label: 'Consultando…', detail: 'Consultando…' };
+  if (!branch) return { tone: 'neutral', label: 'Sin información', detail: 'Sin información' };
+  if (branch.is_temporarily_closed || branch.schedule_status === 'temporarily_closed') {
+    return { tone: 'closed', label: 'Cerrada', detail: 'Cerrada temporalmente' };
+  }
+  const range = isValidTime24(branch.opening_time) && isValidTime24(branch.closing_time)
+    ? ` · ${branch.opening_time} - ${branch.closing_time}` : '';
+  if (branch.is_open === false || branch.schedule_status === 'closed') {
+    return { tone: 'closed', label: 'Cerrada', detail: `Cerrada · Fuera de horario${range}` };
+  }
+  if (branch.is_open === true || branch.schedule_status === 'open') {
+    return { tone: 'open', label: 'Abierta', detail: `Abierta${range}` };
+  }
+  if (branch.schedule_status === 'unconfigured') {
+    return { tone: 'neutral', label: 'Sin horario', detail: 'Sin horario configurado' };
+  }
+  return { tone: 'neutral', label: 'Sin información', detail: 'Horario por confirmar' };
+}
+
 export function branchStaffStatus(branch) {
   if (!branch) return { online: false, triggerText: 'Offline', detailText: 'Offline', badgeText: 'Offline' };
   if (branch.is_temporarily_closed || branch.schedule_status === 'temporarily_closed') {
