@@ -113,7 +113,7 @@ test('AppNavigator, Panel, Settings, BranchSwitcher y CustomerHome cablean edici
   assert.ok(switcher.includes('branchOpeningStatus'));
 
   const customerHome = fs.readFileSync(new URL('../src/screens/customer/CustomerHomeScreen.js', import.meta.url), 'utf8');
-  assert.ok(customerHome.includes('branchCustomerStatus'));
+  assert.ok(customerHome.includes('branchOpeningStatus'), 'El Inicio del cliente muestra horario, no estado de conexión');
 });
 
 test('el selector distingue horario de conexión del equipo principal', () => {

@@ -1,4 +1,6 @@
 export const logo = require('../../assets/current_logo.png');
+// Logotipo aportado para el inicio de sesión; no sustituye al de otras pantallas.
+export const loginLogo = require('../../assets/login_logo.png');
 export const navIcons = {
   home: require('../../assets/referencia-icons/home_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.png'),
   panel: require('../../assets/referencia-icons/monitoring_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.png'),
