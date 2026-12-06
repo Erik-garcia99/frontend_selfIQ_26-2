@@ -16,6 +16,7 @@ import { useSafeInsets } from '../../components/safeArea';
 import { shelvesStyles as L } from '../../theme/shelves';
 import CameraReadingNotice from '../../components/CameraReadingNotice';
 import { useCameraConnection } from '../../utils/useCameraConnection';
+import EquipmentMovePanel from './EquipmentMovePanel';
 
 // Hub de repisa (ME-7 + ME-8, Parte A). Una sola tarjeta expandible reúne
 // productos previstos, luces guía y cámara. No hay pantalla de detalle ni
@@ -99,22 +100,28 @@ function CatalogPicker({ shelfId, assignedIds, onAdd, onClose, busy }) {
 
 function CameraPicker({ shelfId, onLink, onClose, busy }) {
   const devices = useData('listDevices');
+  const shelves = useData('listShelves');
   const cameras = (devices.data || []).filter(device => device.type === 'camera');
   return <>
     <SectionLabel>Elige la cámara del estante</SectionLabel>
     <Copy>Después de vincularla, marca las zonas y prepara sus referencias vacía y llena.</Copy>
-    <LoadState state={devices}>
-      {cameras.map(camera => <Pressable key={camera.id} accessibilityRole="button"
-        accessibilityLabel={`Vincular ${camera.name || 'cámara'}`} disabled={busy}
+    <LoadState state={devices}><LoadState state={shelves}>
+      {cameras.map(camera => {
+        const current = (shelves.data || []).find(shelf => shelf.cameraNodeId === camera.id);
+        const elsewhere = current && current.id !== shelfId;
+        return <Pressable key={camera.id} accessibilityRole="button"
+        accessibilityLabel={`Vincular ${camera.name || 'cámara'}`} disabled={busy || !!elsewhere}
         onPress={() => onLink(camera.id)} style={({ pressed }) => [S.row, pressed && S.pressed]}>
         <View style={{ flex: 1 }}>
           <Text style={S.rowTitle}>{camera.name || 'Cámara'}</Text>
-          <Text style={S.rowDetail}>{camera.location || 'Sin ubicación'}</Text>
+          <Text style={S.rowDetail}>{current ? `Estante: ${current.name}` : 'Sin estante asociado'}</Text>
+          {elsewhere ? <Text style={S.rowDetail}>Para moverla, abre ese estante.</Text> : null}
         </View>
         <Text style={S.rowAction}>Vincular</Text>
-      </Pressable>)}
+      </Pressable>;
+      })}
       {!cameras.length ? <Info>No hay cámaras registradas en esta tienda. Puedes agregarlas desde Equipos.</Info> : null}
-    </LoadState>
+    </LoadState></LoadState>
     <Primary variant="light" disabled={busy} onPress={onClose}>Cancelar</Primary>
   </>;
 }
@@ -268,6 +275,8 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
   const [location, setLocation] = useState(shelf.location || '');
   const [showChanges, setShowChanges] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(null);
+  const [moveBusy, setMoveBusy] = useState(false);
   const running = useRef(false);
 
   const data = detail.data || {};
@@ -422,7 +431,13 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
         {!products.length ? <Copy>Este estante todavía no tiene productos asociados.</Copy> : null}
       </ShelfDetailSection>
 
-      <ShelfDetailSection title="Luces guía">
+      <ShelfDetailSection title="Equipos asociados">
+        {data.cameraNodeId ? <>
+          <Copy>{`Cámara: ${data.cameraName || 'Cámara del estante'}`}</Copy>
+          {manage ? <ShelfAction secondary disabled={!!busy} onPress={() => setMoving({
+            kind: 'camera', deviceId: data.cameraNodeId, name: data.cameraName || 'Cámara del estante',
+          })}>Cambiar estante de la cámara</ShelfAction> : null}
+        </> : <Copy>Este estante no tiene cámara asociada.</Copy>}
         {lights.map(light => <ShelfDetailRow key={light.id} title={lightLabel(light)}
           detail={lightDetail(light)} disabled={!!busy}
           onPress={() => setSheet({ type: 'light', id: light.id })} />)}
@@ -498,6 +513,10 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
           onPress={() => unassignLightProduct(sheetLightProduct.id)}>Dejar sin producto</Primary> : null}
         {manage ? <Primary variant="light" disabled={!!busy}
           onPress={() => setSheet({ ...sheet, view: 'name', value: sheetLight.name || '' })}>Cambiar nombre</Primary> : null}
+        {manage ? <Primary variant="light" disabled={!!busy} onPress={() => {
+          setMoving({ ...sheetLight, kind: 'light', deviceId: sheetLight.nodeId, name: lightLabel(sheetLight) });
+          resetSheet();
+        }}>Cambiar de estante</Primary> : null}
       </> : null}
     </Sheet>
 
@@ -515,6 +534,12 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
           <Text style={S.rowChevron}>›</Text>
         </Pressable>)}
       {!products.length ? <Info>Agrega el producto al estante antes de asignarlo a una luz.</Info> : null}
+    </Sheet>
+
+    <Sheet visible={!!moving} title="Cambiar de estante" onClose={() => { if (!moveBusy) setMoving(null); }} busy={moveBusy}>
+      {moving ? <EquipmentMovePanel key={`${shelf.id}:${moving.deviceId}:${moving.id || 'camera'}`}
+        equipment={moving} source={shelf} onBusy={setMoveBusy}
+        onMoved={message => { setMoving(null); setMoveBusy(false); refresh(message); }} /> : null}
     </Sheet>
 
     <Sheet visible={sheet?.type === 'light' && sheet?.view === 'name'}

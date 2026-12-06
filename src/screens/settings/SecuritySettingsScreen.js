@@ -1,54 +1,76 @@
-import { useState } from 'react';
-import { Screen, Head, Info, Primary, TextField, LinkButton } from '../../components/layout';
-import { Message } from '../../components/ui';
-import { FeedbackDialog } from '../../components/FeedbackDialog';
+import { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { AccountPage, AccountField } from '../../components/account';
+import { AccountAction, AccountFeedback, AccountHelp } from '../../components/accountOptions';
 import { useAuth } from '../../context/AuthContext';
 import { changePassword } from '../../services/settingsService';
 import { useAsyncAction } from '../../utils/useAsyncAction';
-import { describeError } from '../../utils/errorMessages';
+import { accountActionError, passwordErrors } from '../../utils/accountOptions';
+import { accountStyles as S } from '../../theme/account';
 
 const empty = { current: '', next: '', confirmation: '' };
 
 export default function SecuritySettingsScreen({ go }) {
-  const { accessToken } = useAuth();
+  const { user, accessToken } = useAuth();
+  return <PasswordForm key={user?.id || 'password'} go={go} accessToken={accessToken} />;
+}
+
+export function PasswordForm({ go, accessToken }) {
   const [form, setForm] = useState(empty);
-  const [info, setInfo] = useState(null);
+  const [errors, setErrors] = useState({});
   const [feedback, setFeedback] = useState(null);
+  const [help, setHelp] = useState(false);
   const task = useAsyncAction();
-  const update = (key) => (value) => setForm((old) => ({ ...old, [key]: value }));
-
-  const submit = async () => {
-    if (!form.current) return task.setError('Escribe tu contraseña actual.');
-    if (form.next.length < 8) return task.setError('La nueva contraseña debe tener al menos 8 caracteres.');
-    if (form.next === form.current) return task.setError('La nueva contraseña debe ser distinta de la actual.');
-    if (form.next !== form.confirmation) return task.setError('Las contraseñas no coinciden.');
-    const result = await task.run(() => changePassword(form.current, form.next, accessToken));
-    if (!result) {
-      const info = describeError(task.getFailure());
-      task.setError('');
-      return setFeedback({ variant: 'error', ...info, actionLabel: 'Corregir datos', onClose: () => setFeedback(null) });
-    }
-    setForm(empty);
-    setFeedback({ variant: 'success', title: 'Contraseña actualizada', message: 'Usa tu nueva contraseña la próxima vez que inicies sesión.',
-      actionLabel: 'Entendido', onClose: () => setFeedback(null) });
-  };
-
-  return <Screen go={go} active="settings">
-    <Head title="Seguridad" back="Ajustes" onBack={() => go('settings')} subtitle="Protege el acceso a tu cuenta." />
-    <Info title="Cambiar contraseña">Introduce tu contraseña actual y elige una nueva de al menos 8 caracteres.</Info>
-    <TextField label="Contraseña actual" placeholder="••••••••" secureTextEntry autoCapitalize="none" autoCorrect={false}
-      value={form.current} onChangeText={update('current')} editable={!task.loading} />
-    <TextField label="Nueva contraseña" placeholder="Mínimo 8 caracteres" secureTextEntry autoCapitalize="none" autoCorrect={false}
-      value={form.next} onChangeText={update('next')} editable={!task.loading} />
-    <TextField label="Confirmar nueva contraseña" placeholder="Repite la nueva contraseña" secureTextEntry autoCapitalize="none" autoCorrect={false}
-      value={form.confirmation} onChangeText={update('confirmation')} editable={!task.loading} />
-    <Message error={task.error} />
-    <Primary tall loading={task.loading} onPress={submit}>Actualizar contraseña</Primary>
-    <Info>Usa una contraseña larga y exclusiva para SelfIQ.</Info>
-    <LinkButton onPress={() => setInfo(true)}>¿Olvidaste tu contraseña?</LinkButton>
-    <FeedbackDialog visible={info} variant="info" title="Restablecer acceso" message="Tu administrador puede restablecer tu contraseña desde el panel de administración."
-      hint="El envío automático de correos de recuperación todavía no está activo." actionLabel="Entendido" onClose={() => setInfo(false)} />
-    <FeedbackDialog visible={Boolean(feedback)} variant={feedback?.variant} title={feedback?.title} message={feedback?.message}
-      code={feedback?.code} hint={feedback?.hint} actionLabel={feedback?.actionLabel} onClose={feedback?.onClose} />
-  </Screen>;
+  const saving = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  function update(key, value) {
+    if (saving.current) return;
+    setForm(previous => ({ ...previous, [key]: value }));
+    setErrors(previous => ({ ...previous, [key]: '', ...(key === 'next' ? { confirmation: '' } : {}) }));
+    setFeedback(null);
+  }
+  async function submit() {
+    if (saving.current) return;
+    const nextErrors = passwordErrors(form);
+    setErrors(nextErrors); setFeedback(null);
+    if (Object.keys(nextErrors).length) return;
+    saving.current = true;
+    try {
+      const result = await task.run(() => changePassword(form.current, form.next, accessToken));
+      if (!mounted.current) return;
+      if (typeof result?.message !== 'string' || !result.message.trim()) {
+        const failure = task.getFailure();
+        if (failure?.status === 400) setErrors({ current: 'Revisa tu contraseña actual e inténtalo de nuevo.' });
+        else setFeedback({ error: true, message: accountActionError(failure,
+          'No pudimos confirmar el cambio de contraseña. Revisa la conexión antes de volver a intentarlo.') });
+        return;
+      }
+      setForm(empty); setErrors({});
+      setFeedback({ message: 'Contraseña actualizada. Úsala la próxima vez que inicies sesión.' });
+    } finally { saving.current = false; }
+  }
+  const busy = task.loading;
+  return <AccountPage title="Seguridad y contraseña" go={route => { if (!saving.current) go(route); }} back busy={busy}>
+    <View style={S.section}>
+      <Text accessibilityRole="header" style={S.sectionTitle}>Cambiar contraseña</Text>
+      <View style={S.formGroup}>
+        <AccountField label="Contraseña actual" secureTextEntry autoCapitalize="none" autoCorrect={false}
+          autoComplete="current-password" value={form.current} error={errors.current}
+          onChangeText={value => update('current', value)} editable={!busy} />
+        <AccountField label="Nueva contraseña" hint="Al menos 8 caracteres y distinta de la actual."
+          secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="new-password"
+          value={form.next} error={errors.next} onChangeText={value => update('next', value)} editable={!busy} />
+        <AccountField label="Confirmar nueva contraseña" secureTextEntry autoCapitalize="none" autoCorrect={false}
+          autoComplete="new-password" value={form.confirmation} error={errors.confirmation}
+          onChangeText={value => update('confirmation', value)} editable={!busy} />
+      </View>
+    </View>
+    <AccountFeedback message={feedback?.message} error={feedback?.error} />
+    <AccountAction loading={busy} onPress={submit}>Actualizar contraseña</AccountAction>
+    <View style={S.section}>
+      <AccountHelp label="¿Olvidaste tu contraseña?" open={help} disabled={busy} onPress={() => setHelp(value => !value)} />
+      {help ? <AccountFeedback message="Pide a un administrador que restablezca tu contraseña. La recuperación por correo no está disponible." /> : null}
+    </View>
+  </AccountPage>;
 }

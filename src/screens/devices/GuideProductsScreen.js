@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Shell, Copy, ErrorNotice, LoadState, useData, useDevices, Primary, Info, SectionLabel } from './DeviceUI';
+import { useRef, useState } from 'react';
+import { useData, useDevices } from './DeviceUI';
+import { Shell, Copy, ErrorNotice, LoadState, Primary, Info, SectionLabel } from './GuideUI';
+import { guideControlError } from './guideControl';
 
 export default function GuideProductsScreen({ go }) {
   const d = useDevices();
@@ -15,6 +17,7 @@ export default function GuideProductsScreen({ go }) {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [showCatalogue, setShowCatalogue] = useState(false);
+  const lock = useRef(false);
 
   const rows = associations.data || [];
   const assigned = new Set(rows.map(row => row.productId));
@@ -28,7 +31,8 @@ export default function GuideProductsScreen({ go }) {
     (!showCatalogue || (!catalogue.loading && !catalogue.error));
 
   async function run(operation, payload, message) {
-    if (busy || !ready) return;
+    if (lock.current || !ready) return;
+    lock.current = true;
     setBusy(true); setError(''); setSaved('');
     try {
       await d.mutate(operation, payload);
@@ -37,15 +41,15 @@ export default function GuideProductsScreen({ go }) {
       associations.reload();
       productsState.reload();
     } catch (failure) {
-      setError(failure?.message || 'No se pudo guardar la asociación. Inténtalo de nuevo.');
+      setError(guideControlError(failure));
       associations.reload();
     } finally {
       setBusy(false);
+      lock.current = false;
     }
   }
 
   return <Shell go={go} title={chosen ? `Producto del LED ${chosen.channel + 1}` : 'Producto del LED'} back="guide" busy={busy}>
-    <Info>Cada LED señala un producto. Puedes reutilizarlo confirmando el reemplazo o elegir otro producto del catálogo para este estante. La guía es independiente de la cámara y sus zonas.</Info>
     <LoadState state={associations}>
     <LoadState state={lightsState}>
       {lights.filter(light => light.id === lightId).map(light => <Info key={light.id} title={`LED ${light.channel + 1} · ${light.name}`}>
@@ -61,7 +65,7 @@ export default function GuideProductsScreen({ go }) {
     </LoadState>
     </LoadState>
 
-    <SectionLabel>Productos ya asociados por la guía a este estante</SectionLabel>
+    <SectionLabel>Producto</SectionLabel>
     {occupants.length === 1 && chosen && <Info title="Confirmar reemplazo">{`Al guardar, ${occupants[0].productName} quedará sin LED y el nuevo producto usará el LED ${chosen.channel + 1}. Verifica su ubicación física.`}</Info>}
     {occupants.length > 1 && <Info>Esta luz tiene varias asociaciones antiguas. Quita los productos sobrantes antes de reemplazarla.</Info>}
     {chosen && <Copy>{`Estante: ${chosen.shelfName || 'Sin nombre'}`}</Copy>}
@@ -77,7 +81,6 @@ export default function GuideProductsScreen({ go }) {
         {showCatalogue ? 'Cerrar catálogo' : 'Elegir otro producto del catálogo'}
       </Primary>
       {showCatalogue && <LoadState state={catalogue}>
-        <Info>El producto elegido quedará asociado al LED y al estante de esta guía. Esto no crea ni modifica zonas de cámara.</Info>
         {catalogueProducts.map(product => <Primary key={product.id} variant="light" disabled={busy || !ready}
           onPress={() => setProductId(product.id)}>
           {`${productId === product.id ? '✓ ' : ''}${product.name}${product.sku ? ` · ${product.sku}` : ''}`}

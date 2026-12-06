@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, PanResponder, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Shell, ErrorNotice, LoadState, Primary, Info, NavRow, SectionLabel, useData, useDevices } from './DeviceUI';
+import { useData, useDevices } from './DeviceUI';
+import { CameraPage as Shell, CameraError as ErrorNotice, CameraLoad as LoadState, CameraAction as Primary, CameraNotice as Info, CameraLink as NavRow, CameraHeading as SectionLabel, CameraSheet } from './CameraUI';
 import { useAuth } from '../../context/AuthContext';
 import { deviceAdapter } from '../../services/deviceAdapter';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
+import { cameraZonesStyles as styles } from '../../theme/cameraZones';
+import { cameraStyles } from '../../theme/camera';
 
 const MAX_ZONES = 8;
 const MIN_SIDE = 0.03;
@@ -120,16 +123,16 @@ function ZoneBox({ zone, selected, imageRect, label, onSelect, onMove, onResize,
         top: imageRect.y + zone.y * imageRect.height,
         width: Math.max(24, zone.w * imageRect.width),
         height: Math.max(24, zone.h * imageRect.height),
-        borderColor: selected ? C.navy : C.muted,
-        backgroundColor: selected ? 'rgba(36,116,67,0.18)' : 'rgba(0,0,0,0.08)',
-      }]}
+        borderColor: selected ? T.primary : T.secondary,
+      }, selected ? cameraStyles.zoneActive : cameraStyles.zoneIdle]}
       {...dragResponder.panHandlers}
     >
       <Text style={styles.zoneLabel} numberOfLines={1}>{label}</Text>
       {selected ? (
         <>
-          <View style={styles.resizeHandle} {...resizeResponder.panHandlers} />
+          <View style={styles.resizeHandle} {...resizeResponder.panHandlers}><View style={styles.resizeDot} /></View>
           <TouchableOpacity
+            accessibilityRole="button" accessibilityLabel={`Borrar ${label}`}
             style={styles.delete}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             onPress={() => onDelete(zone.id)}
@@ -152,7 +155,7 @@ function friendlyCameraError(failure, fallback) {
   return fallback;
 }
 
-export default function ShelfZonesScreen({ go }) {
+export default function ShelfZonesScreen({ go: navigate }) {
   const d = useDevices();
   const shelvesState = useData('listShelves');
   const { accessToken } = useAuth();
@@ -178,6 +181,23 @@ export default function ShelfZonesScreen({ go }) {
   const [shelfLocationDraft, setShelfLocationDraft] = useState('');
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [imageSize, setImageSize] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [shelfBusy, setShelfBusy] = useState(false);
+  const [pendingRoute, setPendingRoute] = useState(null);
+  const photoRequest = useRef(false);
+  const zoneSaveBusy = useRef(false);
+  const shelfRequest = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  function go(route) {
+    if (saving || applying || shelfBusy) return;
+    if (dirty) { setPendingRoute(route); return; }
+    navigate(route);
+  }
 
   const draftRef = useRef(null);   // { startX, startY, id } mientras se dibuja
 
@@ -214,6 +234,7 @@ export default function ShelfZonesScreen({ go }) {
         h: Number(roi.h ?? roi.bboxH ?? 0.2),
       })));
       setBaseVersion(roiData?.version ?? 0);
+      setDirty(false);
       setSnapshot(photo);
       if (photo?.uri) {
         Image.getSize(photo.uri, (w, h) => {
@@ -235,21 +256,24 @@ export default function ShelfZonesScreen({ go }) {
   }, [load]);
 
   async function linkShelf(shelfId) {
-    setError('');
+    if (shelfRequest.current) return;
+    shelfRequest.current = true; setShelfBusy(true); setError('');
     try {
       const updated = await deviceAdapter.linkShelf({ branchId, deviceId, shelfId, accessToken });
       if (updated?.id) { setShelf(updated); await load(); }
     } catch (failure) {
       setError(friendlyCameraError(failure, 'No pudimos vincular el estante. Revisa que tenga productos asociados.'));
-    }
+    } finally { shelfRequest.current = false; setShelfBusy(false); }
   }
 
   function updateZone(id, patch) {
+    setDirty(true); setSaved('');
     setZones((previous) => previous.map((zone) => (zone.id === id ? { ...zone, ...patch } : zone)));
   }
 
   // Desplazar una zona usando deltas del gesto (no coordenadas absolutas).
   function moveZone(id, x, y) {
+    setDirty(true); setSaved('');
     setZones((previous) => previous.map((zone) => (
       zone.id === id
         ? { ...zone, x: clamp(x, 0, 1 - zone.w), y: clamp(y, 0, 1 - zone.h) }
@@ -259,6 +283,7 @@ export default function ShelfZonesScreen({ go }) {
 
   // Redimensionar una zona usando deltas del gesto.
   function resizeZone(id, w, h) {
+    setDirty(true); setSaved('');
     setZones((previous) => previous.map((zone) => (
       zone.id === id
         ? { ...zone, w: clamp(w, MIN_SIDE, 1 - zone.x), h: clamp(h, MIN_SIDE, 1 - zone.y) }
@@ -284,6 +309,7 @@ export default function ShelfZonesScreen({ go }) {
     const x = clamp((locationX - imageRect.x) / imageRect.width, 0, 1);
     const y = clamp((locationY - imageRect.y) / imageRect.height, 0, 1);
     const zone = { id: newId(), x, y, w: 0, h: 0, productId: null, name: '' };
+    setDirty(true); setSaved('');
     draftRef.current = { startX: x, startY: y, id: zone.id };
     setZones((previous) => [...previous, zone]);
     setSelected(zone.id);
@@ -333,6 +359,7 @@ export default function ShelfZonesScreen({ go }) {
   }), [startPan, movePan, endPan]);
 
   function deleteZone(id) {
+    setDirty(true); setSaved('');
     setZones((previous) => previous.filter((zone) => zone.id !== id));
     if (selected === id) setSelected(null);
   }
@@ -340,7 +367,10 @@ export default function ShelfZonesScreen({ go }) {
   const validationError = validateZones(zones);
 
   async function doSaveAndApply() {
+    if (zoneSaveBusy.current) return;
+    zoneSaveBusy.current = true;
     setSaving(true);
+    setDirty(true);
     setError('');
     setSaved('');
     try {
@@ -376,16 +406,18 @@ export default function ShelfZonesScreen({ go }) {
       const applied = await d.mutate('applyRois', { branchId, shelfId: shelf.id, version });
       if (!applied?.confirmed && applied?.ok !== true) throw new Error('camera_not_confirmed');
       setSaved('Cambios guardados.');
+      setDirty(false);
     } catch (failure) {
       setError(friendlyCameraError(failure, 'No pudimos guardar los cambios. Verifica que la cámara esté encendida e inténtalo de nuevo.'));
     } finally {
+      zoneSaveBusy.current = false;
       setSaving(false);
       setApplying(false);
     }
   }
 
   async function saveAndApply() {
-    if (!shelf || validationError || saving || applying) return;
+    if (!shelf || validationError || saving || applying || zoneSaveBusy.current) return;
     if (zones.length === 0) {
       setConfirmDelete(true);
       return;
@@ -399,66 +431,84 @@ export default function ShelfZonesScreen({ go }) {
   }
 
   async function saveShelfDetails() {
-    if (!shelf?.id || !shelfNameDraft.trim()) return;
+    if (!shelf?.id || !shelfNameDraft.trim() || shelfRequest.current) return;
+    shelfRequest.current = true; setShelfBusy(true); setError('');
     try {
       const updated = await deviceAdapter.updateShelf({
         branchId, shelfId: shelf.id, name: shelfNameDraft.trim(),
         location: shelfLocationDraft.trim() || null, accessToken,
       });
-      setShelf(updated || { ...shelf, name: shelfNameDraft.trim(), location: shelfLocationDraft.trim() || null });
+      if (!updated?.id) throw new Error('not_confirmed');
+      setShelf(updated);
       setEditingShelf(false);
     } catch (failure) {
       setError(friendlyCameraError(failure, 'No pudimos guardar los datos de la repisa.'));
+    } finally { shelfRequest.current = false; setShelfBusy(false); }
+  }
+
+  async function takePhoto() {
+    if (photoRequest.current) return;
+    photoRequest.current = true; setPhotoBusy(true); setError('');
+    const params = { branchId, deviceId, accessToken };
+    try {
+      await deviceAdapter.requestSnapshot(params);
+      const deadline = Date.now() + 40000;
+      while (mounted.current && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        if (!mounted.current) return;
+        let next;
+        try { next = await deviceAdapter.fetchSnapshot(params); }
+        catch (failure) { if (failure.status === 404) continue; throw failure; }
+        if (!mounted.current) return;
+        if (!snapshot || next.fingerprint !== snapshot.fingerprint || next.capturedAt !== snapshot.capturedAt) {
+          setSnapshot(next); setImageSize(null); return;
+        }
+      }
+      if (mounted.current) setError('La foto está tardando. Intenta de nuevo.');
+    } catch (failure) {
+      if (mounted.current) setError(friendlyCameraError(failure, 'No pudimos tomar la foto.'));
+    } finally {
+      photoRequest.current = false;
+      if (mounted.current) setPhotoBusy(false);
     }
   }
 
   if (!deviceId || !branchId) return <Shell go={go} title="Configurar zonas" back="camera-detail">
-    <Info title="Selecciona una cámara">Vuelve a tus dispositivos y elige la cámara que quieres configurar.</Info>
+    <Info title="Selecciona una cámara" />
   </Shell>;
 
-  if (loading) return <Shell go={go} title="Configurar zonas" back="camera-detail">
-    <View style={styles.center}><ActivityIndicator color={C.navy} /><Text style={styles.muted}>Cargando zonas…</Text></View>
+  if (loading) return <Shell go={go} title="Configurar zonas" back="camera-detail" busy={shelfBusy}>
+    <View style={styles.center}><ActivityIndicator color={T.primary} /><Text style={styles.muted}>Cargando zonas…</Text></View>
   </Shell>;
 
-  if (!shelf) return <Shell go={go} title="Configurar zonas" back="camera-detail">
-    <Info title="Esta cámara no tiene repisa asignada">
-      Crea el estante en Estantes y agrégale productos. Después vuelve aquí y selecciónalo.
-    </Info>
+  if (!shelf) return <Shell go={go} title="Configurar zonas" back="camera-detail" busy={shelfBusy}>
+    <Info title="Elige un estante" />
     <Primary variant="light" onPress={() => go('shelves')}>Ir a Estantes</Primary>
-    <SectionLabel>Repisas disponibles para vincular</SectionLabel>
+    <SectionLabel>Estantes</SectionLabel>
     <LoadState state={shelvesState}>
       {(shelvesState.data || []).map(item => <NavRow key={item.id} label={item.name}
         detail={item.location || 'Sin ubicación'} onPress={() => linkShelf(item.id)} />)}
-      {!(shelvesState.data || []).length ? <Info>No hay repisas todavía. Créala primero en Estantes.</Info> : null}
+      {!(shelvesState.data || []).length ? <Info title="Aún no hay estantes" /> : null}
     </LoadState>
     <ErrorNotice message={error} />
   </Shell>;
 
   if (!snapshot) return <Shell go={go} title="Configurar zonas" back="camera-detail">
-    <Info title="Toma una foto para empezar">Usaremos la foto como guía para marcar las áreas que quieres monitorear.</Info>
-    <Primary onPress={async () => {
-      setError('');
-      try {
-        await deviceAdapter.requestSnapshot({ branchId, deviceId, accessToken });
-        await load();
-      } catch (failure) {
-        setError(friendlyCameraError(failure, 'No pudimos tomar la foto. Verifica que la cámara esté encendida e inténtalo de nuevo.'));
-      }
-    }}>Tomar foto</Primary>
+    <Info title="Toma una foto para marcar las zonas" />
+    <Primary onPress={takePhoto} loading={photoBusy} loadingLabel="Esperando foto…">Tomar foto</Primary>
     <ErrorNotice message={error} />
   </Shell>;
 
   const selectedZone = zones.find((zone) => zone.id === selected) || null;
 
-  return <Shell go={go} title="Configurar zonas" subtitle={shelf?.name ? `Repisa: ${shelf.name}` : undefined} back="camera-detail" busy={saving || applying}>
-    {shelf ? <TouchableOpacity style={styles.editShelfButton} onPress={() => { setShelfNameDraft(shelf.name || ''); setShelfLocationDraft(shelf.location || ''); setEditingShelf(true); }}>
-      <Text style={styles.editShelfText}>Editar nombre y ubicación de la repisa</Text>
+  return <Shell go={go} title="Configurar zonas" subtitle={shelf?.name} back="camera-detail" busy={saving || applying || shelfBusy}>
+    {shelf ? <TouchableOpacity disabled={saving || applying} style={styles.editShelfButton} onPress={() => { setShelfNameDraft(shelf.name || ''); setShelfLocationDraft(shelf.location || ''); setEditingShelf(true); }}>
+      <Text style={styles.editShelfText}>Editar estante</Text>
     </TouchableOpacity> : null}
     <ErrorNotice message={error} />
     {saved ? <Info title="Listo">{saved}</Info> : null}
     {saved ? <NavRow
-      label="Continuar con la calibración"
-      detail="Captura la zona vacía y abastecida"
+      label="Preparar zonas"
       onPress={() => { d.selectDevice(device); go('calibration'); }}
     /> : null}
     <View style={styles.preview} onLayout={(event) => {
@@ -466,6 +516,7 @@ export default function ShelfZonesScreen({ go }) {
       if (width !== size.width || height !== size.height) setSize({ width, height });
     }}>
       <Image
+        accessibilityLabel="Foto para marcar zonas"
         source={{ uri: snapshot.uri }}
         style={StyleSheet.absoluteFill}
         resizeMode="contain"
@@ -484,9 +535,9 @@ export default function ShelfZonesScreen({ go }) {
       />
       {/* Fondo: crear zonas nuevas. Es una capa sin hijos, así que el toque
           siempre se mide contra ella y no contra una zona concreta. */}
-      <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />
+      <View style={StyleSheet.absoluteFill} pointerEvents={saving || applying ? 'none' : 'auto'} {...panResponder.panHandlers} />
       {/* Zonas encima, cada una con su propio toque, arrastre y tirador. */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <View style={StyleSheet.absoluteFill} pointerEvents={saving || applying ? 'none' : 'box-none'}>
         {zones.map((zone) => (
           <ZoneBox
             key={zone.id}
@@ -505,7 +556,7 @@ export default function ShelfZonesScreen({ go }) {
       </View>
     </View>
     <Text style={styles.hint}>
-      Toca y arrastra sobre la foto para crear una zona. Después selecciónala, asigna un producto y ajusta su tamaño. Máximo {MAX_ZONES} zonas.
+      Arrastra para marcar una zona y elige su producto. Máximo {MAX_ZONES}.
     </Text>
 
     {selectedZone && (
@@ -513,24 +564,26 @@ export default function ShelfZonesScreen({ go }) {
         <Text style={styles.panelTitle}>Zona seleccionada</Text>
         <View style={styles.row}>
           <Text style={styles.label}>Producto</Text>
-          <TouchableOpacity style={styles.pickerButton} onPress={() => setProductPicker(true)}>
+          <TouchableOpacity disabled={saving || applying} accessibilityRole="button" accessibilityLabel="Elegir producto" style={styles.pickerButton} onPress={() => setProductPicker(true)}>
             <Text style={styles.pickerText}>
               {selectedZone.productId ? (products.find((p) => p.id === selectedZone.productId)?.name || 'Producto') : 'Elegir producto'}
             </Text>
           </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.danger} onPress={() => deleteZone(selectedZone.id)}>
+        <TouchableOpacity disabled={saving || applying} style={styles.danger} onPress={() => deleteZone(selectedZone.id)}>
           <Text style={styles.dangerText}>Borrar zona</Text>
         </TouchableOpacity>
-        {selectedZone.fromDb ? <TouchableOpacity
+        {selectedZone.fromDb && !dirty ? <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Preparar esta zona"
+          disabled={saving || applying}
           style={styles.calibrate}
           onPress={() => {
             d.setZone({ id: selectedZone.id, name: selectedZone.name, productId: selectedZone.productId });
             go('calibration');
           }}
         >
-          <Text style={styles.calibrateText}>Preparar calibración de esta zona</Text>
-          <Text style={styles.calibrateDetail}>Usa la última versión guardada y aplicada en la cámara.</Text>
+          <Text style={styles.calibrateText}>Preparar esta zona</Text>
         </TouchableOpacity> : null}
       </View>
     )}
@@ -541,14 +594,12 @@ export default function ShelfZonesScreen({ go }) {
     {validationError ? <ErrorNotice message={validationError} /> : null}
 
     {productPicker && (
-      <View style={styles.modal}>
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Elegir producto</Text>
-          <ScrollView style={{ maxHeight: 260 }}>
+      <CameraSheet title="Elegir producto" onClose={() => setProductPicker(false)}>
+          <ScrollView style={styles.productList} keyboardShouldPersistTaps="handled">
             {products.length === 0 && (
-              <View style={{ gap: 8, paddingVertical: 8 }}>
-                <Text style={styles.muted}>No hay productos. Créelos desde “Productos” en el panel.</Text>
-                <TouchableOpacity style={styles.pickerButton} onPress={() => go('products')}>
+              <View style={styles.emptyProducts}>
+                <Text style={styles.muted}>Aún no hay productos.</Text>
+                <TouchableOpacity style={styles.pickerButton} onPress={() => { setProductPicker(false); go('products'); }}>
                   <Text style={styles.pickerText}>Ir a Productos</Text>
                 </TouchableOpacity>
               </View>
@@ -556,6 +607,7 @@ export default function ShelfZonesScreen({ go }) {
             {products.map((product) => (
               <TouchableOpacity
                 key={product.id}
+                accessibilityRole="button" accessibilityLabel={product.name}
                 style={styles.productRow}
                 onPress={() => {
                   if (selected) updateZone(selected, { productId: product.id, name: product.name });
@@ -567,78 +619,27 @@ export default function ShelfZonesScreen({ go }) {
               </TouchableOpacity>
             ))}
           </ScrollView>
-          <TouchableOpacity style={styles.modalClose} onPress={() => setProductPicker(false)}>
-            <Text style={styles.modalCloseText}>Cerrar</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      </CameraSheet>
     )}
     {confirmDelete && (
-      <View style={styles.modal}>
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Borrar todas las zonas</Text>
-          <Text style={styles.muted}>Se eliminarán todas las zonas de esta repisa en la cámara. ¿Continuar?</Text>
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
-            <TouchableOpacity style={styles.modalClose} onPress={() => setConfirmDelete(false)}>
-              <Text style={styles.modalCloseText}>Cancelar</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.modalClose, { backgroundColor: C.danger, borderRadius: 10 }]} onPress={confirmDeleteZones}>
-              <Text style={[styles.modalCloseText, { color: '#fff' }]}>Eliminar</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
+      <CameraSheet title="¿Borrar todas las zonas?" onClose={() => setConfirmDelete(false)}>
+        <Text style={styles.muted}>Se quitarán de esta cámara. Esta acción no se puede deshacer.</Text>
+        <Primary variant="danger" onPress={confirmDeleteZones}>Borrar zonas</Primary>
+      </CameraSheet>
     )}
     {editingShelf && (
-      <View style={styles.modal}>
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Editar repisa</Text>
-          <TextInput style={styles.input} value={shelfNameDraft} onChangeText={setShelfNameDraft} placeholder="Nombre de la repisa" />
-          <TextInput style={styles.input} value={shelfLocationDraft} onChangeText={setShelfLocationDraft} placeholder="Ubicación (opcional)" />
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
-            <TouchableOpacity style={styles.modalClose} onPress={() => setEditingShelf(false)}>
-              <Text style={styles.modalCloseText}>Cancelar</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.modalClose, { backgroundColor: C.navy, borderRadius: 10 }]} onPress={saveShelfDetails}>
-              <Text style={[styles.modalCloseText, { color: '#fff' }]}>Guardar</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
+      <CameraSheet title="Editar estante" onClose={() => setEditingShelf(false)} busy={shelfBusy}>
+        <Text style={styles.label}>Nombre</Text>
+        <TextInput accessibilityLabel="Nombre del estante" style={styles.input} value={shelfNameDraft} editable={!shelfBusy} onChangeText={setShelfNameDraft} placeholder="Nombre" />
+        <Text style={styles.label}>Ubicación</Text>
+        <TextInput accessibilityLabel="Ubicación del estante" style={styles.input} value={shelfLocationDraft} editable={!shelfBusy} onChangeText={setShelfLocationDraft} placeholder="Opcional" />
+        <ErrorNotice message={error} />
+        <Primary onPress={saveShelfDetails} loading={shelfBusy} disabled={!shelfNameDraft.trim()}>Guardar</Primary>
+      </CameraSheet>
     )}
+    {pendingRoute ? <CameraSheet title="¿Salir sin guardar?" onClose={() => setPendingRoute(null)}>
+      <Text style={styles.muted}>Se perderán los cambios que hiciste en las zonas.</Text>
+      <Primary variant="danger" onPress={() => navigate(pendingRoute)}>Salir sin guardar</Primary>
+    </CameraSheet> : null}
   </Shell>;
 }
-
-const styles = StyleSheet.create({
-  center: { alignItems: 'center', gap: 10, padding: 20 },
-  muted: { color: C.muted, fontSize: 14, lineHeight: 21 },
-  preview: { backgroundColor: C.border, borderRadius: 16, overflow: 'hidden', aspectRatio: 4 / 3, position: 'relative' },
-  zone: { position: 'absolute', borderWidth: 2, borderRadius: 6, padding: 4, justifyContent: 'flex-start' },
-  zoneLabel: { color: C.ink, fontSize: 11, fontWeight: '600' },
-  resizeHandle: { position: 'absolute', bottom: -6, right: -6, width: 18, height: 18, borderRadius: 9, backgroundColor: C.navy, borderWidth: 2, borderColor: '#fff' },
-  delete: { position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: C.danger, alignItems: 'center', justifyContent: 'center' },
-  deleteText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  hint: { color: C.muted, fontSize: 13, lineHeight: 19 },
-  panel: { backgroundColor: C.field, borderRadius: 16, padding: 14, gap: 10 },
-  panelTitle: { color: C.ink, fontSize: 16, fontWeight: '700' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  label: { color: C.muted, fontSize: 13, width: 80 },
-  pickerButton: { flex: 1, backgroundColor: C.border, borderRadius: 10, padding: 10 },
-  pickerText: { color: C.ink, fontSize: 14 },
-  danger: { alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.danger },
-  dangerText: { color: C.danger, fontSize: 13, fontWeight: '600' },
-  calibrate: { backgroundColor: C.navy, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },
-  calibrateText: { color: C.white, fontSize: 14, fontWeight: '600' },
-  calibrateDetail: { color: C.subtitleOnDark, fontSize: 12 },
-  modal: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', padding: 20 },
-  modalCard: { backgroundColor: C.field, borderRadius: 20, padding: 16, gap: 12 },
-  modalTitle: { color: C.ink, fontSize: 18, fontWeight: '700' },
-  productRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.border },
-  productName: { color: C.ink, fontSize: 14, fontWeight: '600' },
-  productSku: { color: C.muted, fontSize: 12 },
-  modalClose: { alignSelf: 'flex-end', paddingVertical: 8, paddingHorizontal: 12 },
-  modalCloseText: { color: C.navy, fontSize: 14, fontWeight: '600' },
-  editShelfButton: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: C.border },
-  editShelfText: { color: C.navy, fontSize: 13, fontWeight: '600' },
-  input: { borderWidth: 1, borderColor: C.border, borderRadius: 10, padding: 10, color: C.ink, fontSize: 14 },
-});

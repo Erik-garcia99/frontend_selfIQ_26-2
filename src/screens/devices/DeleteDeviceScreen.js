@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Shell, Copy, ErrorNotice, useDevices, FieldCard, Primary, Info, deviceLabel } from './DeviceUI';
+import { CameraPage, CameraAction, CameraError, CameraNotice } from './CameraUI';
+import { Shell as GuidePage, Primary as GuideAction, ErrorNotice as GuideError, Info as GuideNotice } from './GuideUI';
 
 export default function DeleteDeviceScreen({ go }) {
   const d = useDevices();
@@ -24,6 +26,30 @@ export default function DeleteDeviceScreen({ go }) {
       setForce(true);
     } finally { setBusy(false); }
   }
+
+  if (device?.type === 'camera') return <CameraPage go={go} title="Eliminar cámara" subtitle={device.name || 'Cámara'} back="camera-detail" busy={busy}>
+    <CameraNotice title="Esta acción no se puede deshacer">Se quitará esta cámara de la tienda. Conserva su Wi-Fi para poder agregarla otra vez.</CameraNotice>
+    <CameraError message={error ? 'No pudimos confirmar la eliminación. Revisa la conexión e intenta de nuevo.' : ''} />
+    {force && !confirmForce ? <CameraAction variant="light" disabled={busy} onPress={() => setConfirmForce(true)}>El equipo está ausente</CameraAction> : null}
+    {confirmForce ? <>
+      <CameraNotice title="Retirar solo el registro">La cámara conservará su identidad. Para volver a agregarla, tendrás que restablecer esa identidad en el equipo.</CameraNotice>
+      <CameraAction variant="danger" loading={busy} onPress={() => remove(true)}>Confirmar retiro del registro</CameraAction>
+      <CameraAction variant="light" disabled={busy} onPress={() => setConfirmForce(false)}>Cancelar retiro</CameraAction>
+    </> : <CameraAction variant="danger" loading={busy} loadingLabel="Eliminando…" onPress={() => remove(false)}>Eliminar cámara</CameraAction>}
+    <CameraAction variant="light" disabled={busy} onPress={() => go('camera-detail')}>Conservar cámara</CameraAction>
+  </CameraPage>;
+
+  if (device?.type === 'guide') return <GuidePage go={go} title="Eliminar guía" subtitle={device.name || 'Guía LED'} back="guide" busy={busy}>
+    <GuideNotice title="Esta acción no se puede deshacer">Se quitarán la guía y sus asociaciones de luces.</GuideNotice>
+    <GuideError message={error ? 'No pudimos confirmar la eliminación. Revisa la conexión e intenta de nuevo.' : ''} />
+    {force && !confirmForce ? <GuideAction variant="light" disabled={busy} onPress={() => setConfirmForce(true)}>El equipo está ausente</GuideAction> : null}
+    {confirmForce ? <>
+      <GuideNotice title="Retirar solo el registro">El equipo conservará su identidad. Para agregarlo otra vez, tendrás que restablecer esa identidad en el equipo.</GuideNotice>
+      <GuideAction variant="danger" loading={busy} onPress={() => remove(true)}>Confirmar retiro del registro</GuideAction>
+      <GuideAction variant="light" disabled={busy} onPress={() => setConfirmForce(false)}>Cancelar retiro</GuideAction>
+    </> : <GuideAction variant="danger" loading={busy} loadingLabel="Eliminando…" onPress={() => remove(false)}>Eliminar guía</GuideAction>}
+    <GuideAction variant="light" disabled={busy} onPress={() => go('guide')}>Conservar guía</GuideAction>
+  </GuidePage>;
 
   return <Shell go={go} title="Eliminar dispositivo" subtitle={label} back="registered-devices" busy={busy}>
     {device ? <FieldCard label="Dispositivo" value={label} /> : <Info>No hay un dispositivo seleccionado.</Info>}

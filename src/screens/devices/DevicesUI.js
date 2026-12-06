@@ -9,9 +9,9 @@ import { homeTokens as T } from '../../theme/home';
 import { shelvesStyles as S } from '../../theme/shelves';
 import { devicesListStyles as D } from '../../theme/devicesList';
 
-export function DevicesAction({ children, onPress, disabled = false, secondary = false, loading = false, loadingLabel = 'Procesando…' }) {
+export function DevicesAction({ children, onPress, accessibilityLabel, disabled = false, secondary = false, loading = false, loadingLabel = 'Procesando…' }) {
   const off = disabled || loading;
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: off, busy: loading }}
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: off, busy: loading }}
     disabled={off} onPress={onPress}
     style={({ pressed }) => [S.action, secondary && S.secondary, off && S.disabled, pressed && S.pressed]}>
     <Text style={[S.actionText, secondary && S.secondaryText]}>{loading ? loadingLabel : children}</Text>

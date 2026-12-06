@@ -257,7 +257,7 @@ test('detalle monta la vista por cámara/repisa; hook limpia suscripciones y tim
   const hook = readFileSync(new URL('../src/utils/useRoiOccupancy.js', import.meta.url), 'utf8');
   assert.match(screen, /<RoiOccupancyPanel key=.*deviceId.*shelf\.id/);
   assert.match(panel, /roiId: roi\.id/);
-  assert.match(panel, /No es conteo de productos ni inventario POS/);
+  assert.doesNotMatch(panel, /Muestra cuánto espacio|No cuenta unidades|Configuración \{/);
   assert.match(hook, /current\.stop\(\)/);
   assert.match(hook, /subscription\.remove\(\)/);
   assert.match(hook, /clearInterval\(clock\)/);

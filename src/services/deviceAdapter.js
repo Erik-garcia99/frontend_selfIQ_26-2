@@ -243,6 +243,31 @@ export const deviceAdapter = {
     return result?.shelf ?? result;
   },
 
+  async moveCamera({ branchId, deviceId, sourceShelfId, shelfId, accessToken }) {
+    const result = await apiRequest(`${devicePath(branchId, deviceId)}/shelf/move`, {
+      method: 'POST', accessToken, body: { source_shelf_id: sourceShelfId, shelf_id: shelfId },
+    });
+    if (result?.deviceId !== deviceId || result.fromShelfId !== sourceShelfId
+      || result.shelfId !== shelfId || result.shelf?.cameraNodeId !== deviceId
+      || result.shelf?.id !== shelfId || typeof result.moved !== 'boolean') {
+      throw new ApiError('No pudimos confirmar el estante de la cámara.', 502);
+    }
+    return result;
+  },
+
+  async moveLight({ branchId, deviceId, lightId, sourceShelfId, shelfId, expectedProductIds, accessToken }) {
+    const result = await apiRequest(`${devicePath(branchId, deviceId)}/lights/${encodeURIComponent(lightId)}/move`, {
+      method: 'POST', accessToken,
+      body: { source_shelf_id: sourceShelfId, shelf_id: shelfId, expected_product_ids: expectedProductIds },
+    });
+    if (result?.deviceId !== deviceId || result.lightId !== lightId
+      || result.fromShelfId !== sourceShelfId || result.shelfId !== shelfId
+      || !Number.isInteger(result.channel) || result.channel < 0 || typeof result.moved !== 'boolean') {
+      throw new ApiError('No pudimos confirmar el estante de la luz.', 502);
+    }
+    return result;
+  },
+
   async createShelf({ branchId, deviceId, name, location, accessToken }) {
     const result = await apiRequest(`${devicePath(branchId, deviceId)}/shelf`, {
       method: 'POST',

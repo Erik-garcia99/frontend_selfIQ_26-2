@@ -1,19 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Shell, ErrorNotice, Primary, Info, NavRow, SectionLabel, useDevices } from './DeviceUI';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
+import { useDevices } from './DeviceUI';
+import { CameraPage as Shell, CameraAction as Primary, CameraNotice as Info, CameraError as ErrorNotice, CameraLink as NavRow } from './CameraUI';
 import { useAuth } from '../../context/AuthContext';
 import { deviceAdapter } from '../../services/deviceAdapter';
 import { calibrationService } from '../../services/calibrationService.js';
-import { newClientId, nextAction, sessionStateLabel, sessionProgressText, kindLabel, calibrationErrorText } from '../../utils/calibration.js';
-import { colors as C } from '../../theme/colors';
-
-const REFERENCES = [
-  { kind: 'empty', title: 'Zona vacía', detail: 'Retira todo el producto de esta zona.' },
-  { kind: 'full', title: 'Zona abastecida', detail: 'Repón la zona con el acomodo habitual.' },
-];
+import { newClientId, nextAction, sessionProgressText, kindLabel, calibrationErrorText } from '../../utils/calibration.js';
+import { homeTokens as T } from '../../theme/home';
+import { cameraSetupStyles as styles } from '../../theme/cameraSetup';
 
 function friendlyError(failure, fallback) {
-  return calibrationErrorText(failure) || fallback;
+  return (calibrationErrorText(failure) || fallback).replace(/gateway/gi, 'equipo principal');
 }
 
 export default function CalibrationScreen({ go }) {
@@ -35,6 +32,10 @@ export default function CalibrationScreen({ go }) {
   // una calibración por accidente al buscar el botón de guardar.
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [images, setImages] = useState({});
+  const [restoredZone, setRestoredZone] = useState(null);
+  const [restoreError, setRestoreError] = useState('');
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
+  const operationBusy = useRef(false);
 
   const load = useCallback(async () => {
     if (!branchId || !deviceId) return;
@@ -45,13 +46,15 @@ export default function CalibrationScreen({ go }) {
       setShelf(shelfValue);
       if (!shelfValue) return;
       const roiData = await deviceAdapter.listRois({ branchId, shelfId: shelfValue.id, accessToken });
-      setZones((roiData?.rois || []).map((roi) => ({
+      const loadedZones = (roiData?.rois || []).map((roi) => ({
         id: roi.id,
         name: roi.name || '',
         productId: roi.productId ?? roi.product_id ?? null,
         productName: roi.product_name ?? null,
         productSku: roi.product_sku ?? null,
-      })));
+      }));
+      setZones(loadedZones);
+      setSelectedId(previous => loadedZones.some(zone => zone.id === previous) ? previous : loadedZones.length === 1 ? loadedZones[0].id : null);
     } catch (failure) {
       setError(friendlyError(failure, 'No pudimos cargar las zonas de esta cámara.'));
     } finally {
@@ -75,10 +78,13 @@ export default function CalibrationScreen({ go }) {
           const full = await calibrationService.getSession({ branchId, roiId: selectedId, calibrationId: open.id, accessToken });
           if (!cancelled) setSession(full);
         }
-      } catch (e) { /* ignore */ }
+        if (!cancelled) { setRestoreError(''); setRestoredZone(selectedId); }
+      } catch (_e) {
+        if (!cancelled) setRestoreError('No pudimos consultar la preparación anterior. Intenta de nuevo.');
+      }
     })();
     return () => { cancelled = true; };
-  }, [branchId, selectedId, accessToken]);
+  }, [branchId, selectedId, accessToken, restoreAttempt]);
 
   const selected = zones.find((zone) => zone.id === selectedId) || null;
   const action = nextAction(session);
@@ -93,12 +99,12 @@ export default function CalibrationScreen({ go }) {
         try {
           const img = await calibrationService.fetchImage({ branchId, snapshotId: ref.imageId, accessToken });
           if (!cancelled) next[ref.captureId] = img.uri;
-        } catch (e) { /* ignore */ }
+      } catch (_e) { /* ignore */ }
       }
       if (!cancelled && Object.keys(next).length) setImages((prev) => ({ ...prev, ...next }));
     })();
     return () => { cancelled = true; };
-  }, [session, branchId, accessToken]);
+  }, [session, branchId, accessToken, images]);
 
   const refreshSession = useCallback(async (calibrationId) => {
     if (!branchId || !selectedId || !calibrationId) return;
@@ -133,32 +139,38 @@ export default function CalibrationScreen({ go }) {
     };
   }, [session?.id, action, branchId, selectedId, accessToken]);
 
-  const createSession = async () => {
-    if (!selected) return;
+  const createSession = async (captureEmpty = false) => {
+    if (!selected || restoredZone !== selected.id || operationBusy.current) return;
+    operationBusy.current = true;
     setBusy(true); setError(''); setStatus('Creando sesión…');
     try {
       const s = await calibrationService.createSession({ branchId, roiId: selected.id, accessToken, idempotencyKey: newClientId() });
       setSession(s);
       setConfirmCancel(false);
       setStatus('');
+      if (captureEmpty) {
+        await calibrationService.capture({ branchId, roiId: selected.id, calibrationId: s.id, kind: 'empty', captureId: newClientId(), sessionVersion: s.sessionVersion, accessToken, idempotencyKey: newClientId() });
+        await refreshSession(s.id);
+      }
     } catch (failure) {
       setError(friendlyError(failure, 'No pudimos iniciar la calibración.'));
-    } finally { setBusy(false); }
+    } finally { operationBusy.current = false; setBusy(false); }
   };
 
   const capture = async (kind) => {
-    if (!session) return;
+    if (!session || operationBusy.current) return;
+    operationBusy.current = true;
     setBusy(true); setError(''); setStatus(`Solicitando captura ${kindLabel(kind)}…`);
     try {
       await calibrationService.capture({ branchId, roiId: selected.id, calibrationId: session.id, kind, captureId: newClientId(), sessionVersion: session.sessionVersion, accessToken, idempotencyKey: newClientId() });
       await refreshSession(session.id);
     } catch (failure) {
       setError(friendlyError(failure, 'No pudimos solicitar la captura.'));
-    } finally { setBusy(false); }
+    } finally { operationBusy.current = false; setBusy(false); }
   };
 
   const commit = async () => {
-    if (!session) return;
+    if (!session || operationBusy.current) return;
     const refs = {};
     const lastOf = (kind) => (session.references || []).filter((r) => r.kind === kind).slice(-1)[0];
     const emptyRef = lastOf('empty');
@@ -168,24 +180,26 @@ export default function CalibrationScreen({ go }) {
     }
     refs.empty = { captureId: emptyRef.captureId };
     refs.full = { captureId: fullRef.captureId };
+    operationBusy.current = true;
     setBusy(true); setError(''); setStatus('Confirmando calibración…');
     try {
       await calibrationService.commit({ branchId, roiId: selected.id, calibrationId: session.id, sessionVersion: session.sessionVersion, references: refs, accessToken, idempotencyKey: newClientId() });
       await refreshSession(session.id);
     } catch (failure) {
       setError(friendlyError(failure, 'No pudimos confirmar la calibración.'));
-    } finally { setBusy(false); }
+    } finally { operationBusy.current = false; setBusy(false); }
   };
 
   const cancel = async () => {
-    if (!session) return;
+    if (!session || operationBusy.current) return;
+    operationBusy.current = true;
     setBusy(true); setError(''); setStatus('Cancelando…');
     try {
       await calibrationService.cancel({ branchId, roiId: selected.id, calibrationId: session.id, sessionVersion: session.sessionVersion, accessToken, idempotencyKey: newClientId() });
       await refreshSession(session.id);
     } catch (failure) {
       setError(friendlyError(failure, 'No pudimos cancelar.'));
-    } finally { setBusy(false); setConfirmCancel(false); }
+    } finally { operationBusy.current = false; setBusy(false); setConfirmCancel(false); }
   };
 
   const onCancelPress = () => {
@@ -194,140 +208,71 @@ export default function CalibrationScreen({ go }) {
     cancel();
   };
 
-  if (!deviceId || !branchId) return <Shell go={go} title="Preparar zona" back="camera-detail">
-    <Info title="Selecciona una cámara">Vuelve a tus dispositivos y elige la cámara que quieres calibrar.</Info>
-  </Shell>;
-
-  if (loading) return <Shell go={go} title="Preparar zona" back="camera-detail">
-    <View style={styles.center}><ActivityIndicator color={C.navy} /><Text style={styles.muted}>Cargando zonas…</Text></View>
-  </Shell>;
-
-  if (!shelf) return <Shell go={go} title="Preparar zona" back="camera-detail">
-    <Info title="Esta cámara no tiene repisa asignada">Primero crea la repisa y marca sus zonas.</Info>
-    <Primary onPress={() => { d.selectDevice(device); go('shelf-zones'); }}>Configurar zonas</Primary>
-  </Shell>;
-
-  return <Shell go={go} title="Preparar zona" subtitle={shelf?.name ? `Repisa: ${shelf.name}` : undefined} back="camera-detail">
-    <ErrorNotice message={error} />
-    {status ? <Text style={styles.status}>{status}</Text> : null}
-
-    {zones.length === 0 ? <>
-      <Info title="Todavía no hay zonas">Marca sobre una foto las áreas del estante que quieres monitorear.</Info>
-      <Primary onPress={() => { d.selectDevice(device); go('shelf-zones'); }}>Configurar zonas</Primary>
-    </> : <>
-      <SectionLabel>1. Elige la zona</SectionLabel>
-      <View style={styles.zoneList}>
-        {zones.map((zone) => {
-          const active = zone.id === selectedId;
-          return <TouchableOpacity key={zone.id} accessibilityRole="button" accessibilityState={{ selected: active }}
-            onPress={() => { setSelectedId(zone.id); setSession(null); setConfirmCancel(false); }}
-            style={[styles.zoneRow, active && styles.zoneRowActive]}>
-            <View style={styles.zoneInfo}>
-              <Text style={styles.zoneName} numberOfLines={1}>{zone.productName || zone.name || 'Zona sin producto'}</Text>
-              <Text style={styles.zoneDetail} numberOfLines={1}>{zone.productSku ? `SKU ${zone.productSku}` : 'Sin producto asignado'}</Text>
-            </View>
-            {active ? <Text style={styles.zoneCheck}>✓</Text> : null}
-          </TouchableOpacity>;
-        })}
-      </View>
-
-      {selected && !session && <>
-        <Info title="Antes de empezar">Mantén la cámara fija, iluminación habitual y retira las manos antes de cada captura.</Info>
-        <Primary onPress={createSession} disabled={busy}>Comenzar calibración</Primary>
-      </>}
-
-      {session && <>
-        <SectionLabel>Estado: {sessionStateLabel(session.state)}</SectionLabel>
-        {session.product?.name ? <Text style={styles.muted}>Producto: {session.product.name}</Text> : null}
-
-        {action === 'capture_empty' && <Primary onPress={() => capture('empty')} disabled={busy}>Capturar zona vacía</Primary>}
-        {action === 'capture_full' && <Primary onPress={() => capture('full')} disabled={busy}>Capturar zona abastecida</Primary>}
-        {action === 'wait_capture' && <View style={styles.center}><ActivityIndicator color={C.navy} /><Text style={styles.muted}>Esperando a la cámara…</Text></View>}
-        {action === 'review_commit' && <>
-          <Info title="Revisa las dos referencias">Si ambas capturas son correctas, guarda la calibración.</Info>
-          <View style={styles.imgRow}>
-            {session.references.map((ref) => (
-              <View key={ref.captureId} style={styles.imgBox}>
+  const locked = busy || ['draft', 'empty_ready', 'pair_ready', 'committing', 'cancel_pending'].includes(session?.state);
+  return <Shell go={go} title="Preparar zona" subtitle={shelf?.name} back="camera-detail" busy={busy}>
+    {!deviceId || !branchId ? <Info title="Selecciona una cámara" /> : loading ?
+      <View style={styles.center}><ActivityIndicator color={T.primary} /><Text style={styles.muted}>Cargando zonas…</Text></View> :
+      error && zones.length === 0 ? <><ErrorNotice message={error} /><Primary onPress={load}>Reintentar</Primary></> :
+      !shelf || zones.length === 0 ? <>
+        <Info title="Primero marca una zona" />
+        <Primary onPress={() => { d.selectDevice(device); go('shelf-zones'); }}>Configurar zonas</Primary>
+      </> : <>
+        {zones.length > 1 ? <View style={styles.zoneList}>
+          {zones.map(zone => <Pressable key={zone.id} accessibilityRole="button"
+            accessibilityLabel={`Preparar ${zone.productName || zone.name || 'zona'}`}
+            accessibilityState={{ selected: zone.id === selectedId, disabled: locked }}
+            disabled={locked} onPress={() => {
+              if (zone.id === selectedId) return;
+              setSelectedId(zone.id); setSession(null); setRestoredZone(null); setRestoreError(''); setConfirmCancel(false); setError(''); setStatus('');
+            }} style={[styles.zoneRow, zone.id === selectedId && styles.zoneRowActive]}>
+            <Text style={styles.zoneName}>{zone.productName || zone.name || 'Zona sin producto'}</Text>
+          </Pressable>)}
+        </View> : <Text style={styles.zoneName}>{selected?.productName || selected?.name}</Text>}
+        <ErrorNotice message={error} />
+        {selected && restoredZone !== selectedId ? restoreError ? <>
+          <ErrorNotice message={restoreError} /><Primary onPress={() => setRestoreAttempt(v => v + 1)}>Reintentar</Primary>
+        </> : <Text style={styles.muted}>Consultando preparación…</Text> : null}
+        {selected && restoredZone === selectedId && !session ? <>
+          <Text style={styles.muted}>Vacía esta zona y retira las manos. Mantén la cámara fija.</Text>
+          <Primary onPress={() => createSession(true)} loading={busy} loadingLabel="Tomando foto…">Tomar foto de zona vacía</Primary>
+        </> : null}
+        {session ? <View style={styles.panel}>
+          {action === 'capture_empty' || action === 'capture_full' ? <>
+            <Text style={styles.panelTitle}>{action === 'capture_empty' ? '1. Vacía la zona' : '2. Abastece la zona'}</Text>
+            <Text style={styles.muted}>Retira las manos antes de tomar la foto.</Text>
+            <Primary onPress={() => capture(action === 'capture_empty' ? 'empty' : 'full')} loading={busy} loadingLabel="Tomando foto…">Tomar foto</Primary>
+          </> : null}
+          {action.startsWith('wait_') ? <View style={styles.center}>
+            <ActivityIndicator color={T.primary} />
+            <Text style={styles.muted}>{action === 'wait_capture' ? 'Esperando la foto…' : action === 'wait_cancel' ? 'Esperando confirmación de cancelación…' : 'Esperando confirmación de guardado…'}</Text>
+          </View> : null}
+          {action === 'review_commit' ? <>
+            <Text style={styles.panelTitle}>3. Revisa las fotos</Text>
+            <View style={styles.imgRow}>
+              {(session.references || []).map(ref => <View key={ref.captureId} style={styles.imgBox}>
                 <Text style={styles.muted}>{kindLabel(ref.kind)}</Text>
-                {images[ref.captureId] ? <Image source={{ uri: images[ref.captureId] }} style={styles.img} /> : <Text style={styles.muted}>Sin imagen</Text>}
-              </View>
-            ))}
-          </View>
-          <Primary onPress={commit} disabled={busy}>Guardar calibración</Primary>
-        </>}
-        {action === 'done' && <Info title="Calibración guardada">Esta zona ya tiene una calibración activa.</Info>}
-        {(action === 'closed' || action === 'unknown') && <>
-          <Info title="Sesión cerrada">Puedes editar las zonas o iniciar una nueva calibración.</Info>
-          <Primary onPress={createSession} disabled={busy}>Comenzar otra calibración</Primary>
-        </>}
-        {action === 'wait_cancel' && <Info title="Cancelación pendiente">La cámara aún no confirmó. Las zonas siguen protegidas mientras se consulta el resultado; cancelar otra vez no alarga el plazo.</Info>}
-        {action === 'wait_confirm' && <Info title="Guardado pendiente">Espera la confirmación de la cámara antes de cambiar las zonas.</Info>}
-
-        {session.references?.length ? <View style={styles.refs}>
-          {session.references.map((ref, idx) => <Text key={idx} style={styles.muted}>{kindLabel(ref.kind)}: {ref.status}</Text>)}
+                {images[ref.captureId] ? <Image accessibilityLabel={kindLabel(ref.kind)} source={{ uri: images[ref.captureId] }} style={styles.img} /> : <Text style={styles.muted}>Foto no disponible</Text>}
+              </View>)}
+            </View>
+            <Primary onPress={commit} loading={busy} loadingLabel="Guardando…">Guardar preparación</Primary>
+          </> : null}
+          {action === 'done' ? <>
+            <Info title="Zona lista" />
+            <Primary onPress={() => go('camera-detail')}>Ver cámara</Primary>
+          </> : null}
+          {action === 'closed' || action === 'unknown' || action === 'capture_missing' ? <>
+            <Info title={action === 'capture_missing' ? 'Falta una foto válida' : 'Preparación cerrada'} />
+            {status ? <Text style={styles.muted}>{status}</Text> : null}
+            {action === 'capture_missing' ? <Primary onPress={() => capture((session.references || []).filter(ref => ref.kind === 'empty').at(-1)?.status === 'ready' ? 'full' : 'empty')} loading={busy}>Repetir foto</Primary> :
+              <Primary onPress={() => createSession()} loading={busy}>Preparar de nuevo</Primary>}
+          </> : null}
+          {!['active', 'cancelled', 'expired', 'failed', 'committing', 'cancel_pending'].includes(session.state) ? <>
+            {confirmCancel ? <Text style={styles.muted}>Se descartarán las fotos de esta preparación.</Text> : null}
+            <Primary variant="danger" disabled={busy} onPress={onCancelPress}>{confirmCancel ? 'Confirmar cancelación' : 'Cancelar preparación'}</Primary>
+            {confirmCancel ? <Primary variant="light" onPress={() => setConfirmCancel(false)}>Seguir preparando</Primary> : null}
+          </> : null}
         </View> : null}
-
-        {!['active', 'cancelled', 'expired', 'failed', 'committing'].includes(session.state) && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Cancelar calibración"
-            accessibilityHint="Descarta las capturas de esta sesión y libera la cámara"
-            accessibilityState={{ disabled: busy, busy }}
-            disabled={busy}
-            onPress={onCancelPress}
-            style={({ pressed }) => [
-              styles.cancelBtn,
-              confirmCancel && styles.cancelBtnArmed,
-              busy && { opacity: .55 },
-              pressed && { opacity: .8 },
-            ]}>
-            <Text style={[styles.cancelText, confirmCancel && styles.cancelTextArmed]}>
-              {confirmCancel ? 'Toca otra vez para cancelar' : 'Cancelar calibración'}
-            </Text>
-            <Text style={[styles.cancelHint, confirmCancel && styles.cancelTextArmed]}>
-              {confirmCancel
-                ? 'Se descartarán las capturas de esta sesión.'
-                : 'Libera la cámara para poder editar las zonas.'}
-            </Text>
-          </Pressable>
-        )}
+        {!locked ? <NavRow label="Cambiar zonas o producto" onPress={() => { d.selectDevice(device); go('shelf-zones'); }} /> : null}
       </>}
-
-      <NavRow label="Cambiar zonas o producto" detail="Ajusta el área marcada o el producto" onPress={() => { d.selectDevice(device); go('shelf-zones'); }} />
-    </>}
   </Shell>;
 }
-
-const styles = StyleSheet.create({
-  center: { alignItems: 'center', gap: 10, padding: 20 },
-  muted: { color: C.muted, fontSize: 14, lineHeight: 21 },
-  status: { color: C.navy, fontSize: 13, fontWeight: '600', marginBottom: 8 },
-  zoneList: { gap: 10 },
-  zoneRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.field, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 16, borderWidth: 2, borderColor: 'transparent' },
-  zoneRowActive: { borderColor: C.navy },
-  zoneInfo: { flex: 1, gap: 4 },
-  zoneName: { color: C.ink, fontSize: 16, fontWeight: '600' },
-  zoneDetail: { color: C.muted, fontSize: 13 },
-  zoneCheck: { color: C.navy, fontSize: 18, fontWeight: '700' },
-  refs: { gap: 4, marginTop: 8 },
-  imgRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  imgBox: { flex: 1, gap: 6 },
-  img: { width: '100%', height: 120, borderRadius: 12, backgroundColor: C.field },
-  cancelBtn: {
-    marginTop: 18,
-    minHeight: 56,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: C.danger,
-    backgroundColor: C.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 4,
-  },
-  cancelBtnArmed: { backgroundColor: C.danger, borderColor: C.danger },
-  cancelText: { color: C.danger, fontSize: 15, fontWeight: '700' },
-  cancelTextArmed: { color: C.white },
-  cancelHint: { color: C.dangerText, fontSize: 12, textAlign: 'center' },
-});

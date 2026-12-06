@@ -59,6 +59,7 @@ function load(name, all = false) {
   mod.require = id => {
     if (id === './DeviceUI') return ui;
     if (id === './ShelvesUI') return load('ShelvesUI', true);
+    if (id === './EquipmentMovePanel') return { __esModule: true, default: function EquipmentMovePanel() { return null; } };
     if (id === '../../theme/shelves') return load('../../theme/shelves', true);
     if (id === './home') return load('../../theme/home', true);
     if (id === '../../components/layout') return { BottomNav: () => React.createElement('nav', null, 'Inicio · Tienda · Alertas · Cuenta') };
@@ -546,4 +547,45 @@ test('R6 una prueba aceptada pide comprobar la luz y no asegura encendido físic
     await settle();
     assert.ok(h.find(node => node.props.children === 'Envío aceptado para Luz 1; comprueba la luz (10 s).'));
   } finally { mutateAction = async () => ({ id: 'ok' }); }
+});
+
+test('Estantes abre el traslado de su cámara con el origen correcto y actualiza tras confirmar', () => {
+  const previous = { ...data.readShelf };
+  data.readShelf.cameraNodeId = 'cam1';
+  data.readShelf.cameraName = 'Cámara bebidas';
+  try {
+    const h = detailHarness();
+    h.button('Cambiar estante de la cámara').props.onPress();
+    const panel = h.find(node => node.props.equipment?.kind === 'camera');
+    assert.ok(panel);
+    assert.deepEqual(panel.props.equipment, { kind: 'camera', deviceId: 'cam1', name: 'Cámara bebidas' });
+    assert.equal(panel.props.source.id, 's1');
+    const count = reloads;
+    panel.props.onMoved('Asignación confirmada');
+    assert.ok(reloads > count);
+    assert.equal(h.find(node => node.props.equipment?.kind === 'camera'), undefined);
+  } finally { Object.assign(data.readShelf, previous); }
+});
+
+test('Estantes abre traslado de LED sin perder canal ni productos que se deben confirmar', () => {
+  const h = detailHarness();
+  h.find(node => node.props.title === 'Luz 1' && node.props.onPress).props.onPress();
+  h.button('Cambiar de estante').props.onPress();
+  const panel = h.find(node => node.props.equipment?.kind === 'light');
+  assert.ok(panel);
+  assert.equal(panel.props.equipment.deviceId, 'n1');
+  assert.equal(panel.props.equipment.id, 'l1');
+  assert.equal(panel.props.equipment.channel, 0);
+  assert.deepEqual(panel.props.equipment.products.map(product => product.id), ['p1']);
+});
+
+test('personal sin administración no recibe acciones de reasignación', () => {
+  const previous = data.readShelf.cameraNodeId;
+  data.readShelf.cameraNodeId = 'cam1';
+  try {
+    const h = detailHarness(false);
+    assert.equal(h.find(node => node.props.children === 'Cambiar estante de la cámara'), undefined);
+    h.find(node => node.props.title === 'Luz 1' && node.props.onPress).props.onPress();
+    assert.equal(h.find(node => node.props.children === 'Cambiar de estante'), undefined);
+  } finally { data.readShelf.cameraNodeId = previous; }
 });

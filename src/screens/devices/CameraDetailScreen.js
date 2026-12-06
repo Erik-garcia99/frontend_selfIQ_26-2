@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
-import { Shell, ErrorNotice, Primary, Info, NavRow, useDevices } from './DeviceUI';
+import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
+import { useDevices, statusLabel } from './DeviceUI';
 import { useAuth } from '../../context/AuthContext';
 import { deviceAdapter } from '../../services/deviceAdapter';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
+import { shelvesStyles as S } from '../../theme/shelves';
+import { devicesListStyles as D } from '../../theme/devicesList';
+import { cameraStyles as styles } from '../../theme/camera';
+import { CameraLink, CameraPage } from './CameraUI';
+import { DevicesAction, DevicesNotice, DevicesSection } from './DevicesUI';
+import CloudOffIcon from '../../components/CloudOffIcon';
 import RoiOccupancyPanel from './RoiOccupancyPanel';
-import CameraReadingNotice from '../../components/CameraReadingNotice';
 import { useCameraConnection } from '../../utils/useCameraConnection';
 
 function photoDate(value) {
@@ -105,15 +110,22 @@ function CameraDetail({ go, d, accessToken }) {
     }
   }
 
-  if (!deviceId || !branchId) return <Shell go={go} title="Cámara" back="registered-devices">
-    <Info title="Selecciona una cámara">Vuelve a tus dispositivos y elige la cámara que quieres consultar.</Info>
-  </Shell>;
+  if (!deviceId || !branchId) return <CameraPage go={go} title="Cámara">
+    <DevicesNotice title="Selecciona una cámara">Vuelve a Equipos y elige la cámara que quieres consultar.</DevicesNotice>
+  </CameraPage>;
 
-  return <Shell go={go} title={device?.name || 'Cámara'} subtitle={shelf?.name ? `Repisa: ${shelf.name}` : undefined} back="registered-devices">
+  return <CameraPage go={go} title={device?.name || 'Cámara'} subtitle={shelf?.name ? `Estante: ${shelf.name}` : device?.location || undefined}>
+    <View style={styles.statusRow}>
+      <View style={[D.badge, online === false && D.badgeOffline, online == null && D.badgeUnknown]}>
+        {online === false ? <CloudOffIcon color={T.warning} size={16} /> : null}
+        <Text style={[D.badgeText, online === false && D.badgeOfflineText, online == null && D.badgeUnknownText]}>
+          {statusLabel({ online })}
+        </Text>
+      </View>
+    </View>
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <Text accessibilityRole="header" style={styles.heading}>Vista del estante</Text>
-        <Text style={styles.copy}>Consulta la última foto o toma una nueva cuando la necesites.</Text>
       </View>
 
       <View style={styles.preview}>
@@ -124,59 +136,49 @@ function CameraDetail({ go, d, accessToken }) {
           style={styles.image}
           onError={() => setSnapshotError(cameraMessage('display'))}
         /> : <View style={styles.empty}>
-          {initialLoading ? <ActivityIndicator color={C.navy} /> : null}
+          {initialLoading ? <ActivityIndicator color={T.primary} /> : null}
           <Text style={styles.emptyTitle}>{initialLoading ? 'Cargando foto…' : 'Aún no hay una foto'}</Text>
           {!initialLoading && <Text style={styles.emptyCopy}>Toma una foto para ver el estante.</Text>}
         </View>}
       </View>
 
       {snapshot && <Text style={styles.caption}>Última foto · {photoDate(snapshot.capturedAt)}</Text>}
-      <CameraReadingNotice online={online} outdated={Boolean(snapshotError && snapshot)}
-        hasReading={Boolean(snapshot)} photo />
-      <ErrorNotice message={snapshotError} />
+      {snapshotError && snapshot ? <Text style={styles.warning}>Foto sin actualizar</Text> : null}
+      {snapshotError ? <DevicesNotice tone="error" title="No pudimos obtener la foto">{snapshotError}</DevicesNotice> : null}
 
       {snapshotLoading && <View style={styles.progress} accessibilityLiveRegion="polite">
-        <ActivityIndicator color={C.navy} />
+        <ActivityIndicator color={T.primary} />
         <Text style={styles.progressText}>Preparando la foto…</Text>
       </View>}
 
-      <Primary onPress={requestSnapshot} loading={snapshotLoading} loadingLabel="Tomando foto…" disabled={initialLoading}>
+      <DevicesAction onPress={requestSnapshot} loading={snapshotLoading} loadingLabel="Tomando foto…" disabled={initialLoading}>
         {snapshot ? 'Tomar nueva foto' : 'Tomar foto'}
-      </Primary>
+      </DevicesAction>
     </View>
 
-    {shelf?.id ? <RoiOccupancyPanel key={`${branchId}:${deviceId}:${shelf.id}`} branchId={branchId} shelfId={shelf.id} accessToken={accessToken} cameraOnline={online} /> : null}
+    {shelf?.id ? <RoiOccupancyPanel key={`${branchId}:${deviceId}:${shelf.id}`} branchId={branchId} shelfId={shelf.id} accessToken={accessToken} cameraOnline={online}
+      onPrepare={zone => { d.setZone(zone); go('calibration'); }} /> : null}
 
-    <NavRow
-      label="Preparar zona"
-      detail="Captura la zona vacía y abastecida para que la cámara pueda medirla"
-      onPress={() => { d.selectDevice(device); go('calibration'); }}
-    />
-    <NavRow
-      label="Configurar zonas"
-      detail="Marca las áreas del estante que quieres monitorear"
-      onPress={() => { d.selectDevice(device); go('shelf-zones'); }}
-    />
-    <NavRow
-      label="Nombre y ubicación"
-      detail="Cambia cómo identificas esta cámara"
-      onPress={() => { d.selectDevice(device); go('edit-device'); }}
-    />
-    <NavRow label="Eliminar cámara" danger onPress={() => { d.selectDevice(device); go('delete-device'); }} />
-  </Shell>;
+    <DevicesSection title="Ajustes de la cámara">
+      <CameraLink
+        label="Preparar zona"
+        onPress={() => { d.selectDevice(device); go('calibration'); }}
+      />
+      <CameraLink separated
+        label={shelf?.id ? 'Configurar zonas' : 'Asociar estante'}
+        onPress={() => { d.selectDevice(device); go('shelf-zones'); }}
+      />
+      <CameraLink separated
+        label="Nombre de la cámara"
+        onPress={() => { d.selectDevice(device); go('edit-device'); }}
+      />
+    </DevicesSection>
+    <View style={S.dangerZone}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Eliminar cámara"
+        onPress={() => { d.selectDevice(device); go('delete-device'); }}
+        style={({ pressed }) => [styles.delete, pressed && S.pressed]}>
+        <Text style={styles.deleteText}>Eliminar cámara</Text>
+      </Pressable>
+    </View>
+  </CameraPage>;
 }
-
-const styles = StyleSheet.create({
-  card: { backgroundColor: C.field, borderRadius: 24, padding: 20, gap: 14 },
-  cardHeader: { gap: 6 },
-  heading: { color: C.ink, fontSize: 21, fontWeight: '700' },
-  copy: { color: C.muted, fontSize: 14, lineHeight: 20 },
-  preview: { backgroundColor: C.border, borderRadius: 16, overflow: 'hidden', aspectRatio: 4 / 3, justifyContent: 'center' },
-  image: { width: '100%', height: '100%', resizeMode: 'contain' },
-  empty: { padding: 20, alignItems: 'center', gap: 8 },
-  emptyTitle: { color: C.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },
-  emptyCopy: { color: C.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  caption: { color: C.muted, fontSize: 13 },
-  progress: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  progressText: { color: C.text, fontSize: 14, flex: 1 },
-});
