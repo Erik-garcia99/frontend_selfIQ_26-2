@@ -390,3 +390,34 @@ test('R15 consulta del personal permite reintentar sin mapa ficticio y conserva 
   assert.match(html(screen), /todavía no tiene un mapa publicado/);
   screen.unmount();
 });
+
+test('el mapa del cliente comparte el plano compacto sin duplicar la lista de estantes', async () => {
+  const Sheet = ({ shelfId }) => React.createElement('aside', null, `Ficha ${shelfId}`);
+  const screen = harness('../src/components/maps/PublishedMap.js',
+    { branchId: 'branch', accessToken: 'token', appearance: 'customer', highlightedShelfId: 'shelf' },
+    { '../../services/mapService': { mapService: { readPublished: async () => published } },
+      './MapSheet': Sheet }, 'PublishedMapContent');
+  screen.render(); await tick();
+  const viewport = find(screen.render(), Preview);
+  assert.equal(viewport.mapFirst, true);
+  assert.equal(viewport.compact, true);
+  assert.equal(viewport.selectedElementId, 'figure');
+  assert.equal(viewport.onMoveElement, undefined);
+  assert.equal(viewport.onAddElement, undefined);
+  assert.doesNotMatch(html(screen), /Estantes en el plano/);
+  button(screen, 'Ver productos del estante').onPress();
+  assert.equal(find(screen.render(), Sheet)?.shelfId, 'shelf');
+  screen.unmount();
+});
+
+test('el aviso de estante sin colocar habla de la lista que sí tiene el cliente', async () => {
+  const screen = harness('../src/components/maps/PublishedMap.js',
+    { branchId: 'branch', accessToken: 'token', appearance: 'customer', highlightedShelfId: 'sin-plano' },
+    { '../../services/mapService': { mapService: { readPublished: async () => ({ ...published, links: [] }) } } },
+    'PublishedMapContent');
+  screen.render(); await tick();
+  assert.match(html(screen), /Consulta su ubicación en la lista de estantes/);
+  assert.doesNotMatch(html(screen), /Consulta su ubicación en Estantes/);
+  assert.equal(find(screen.render(), Preview).selectedElementId, null);
+  screen.unmount();
+});

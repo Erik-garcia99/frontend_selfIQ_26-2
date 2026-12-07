@@ -65,7 +65,7 @@ import CustomerHome from '../screens/customer/CustomerHomeScreen';
 import CustomerSearch from '../screens/customer/CustomerSearchScreen';
 import CustomerMap from '../screens/customer/CustomerMapScreen';
 import CustomerPurchases from '../screens/customer/CustomerPurchasesScreen';
-import CustomerProfile, { CustomerDetailsScreen, CustomerSecurityScreen, CustomerPrivacyScreen } from '../screens/customer/CustomerProfileScreen';
+import CustomerProfile, { CustomerDetailsScreen, CustomerSecurityScreen, CustomerPrivacyScreen, CustomerLogoutScreen } from '../screens/customer/CustomerProfileScreen';
 
 const publicScreens = { login: Login, register: Register, recovery: Recovery };
 
@@ -78,6 +78,7 @@ const customerScreens = {
   'profile-details': CustomerDetailsScreen,
   'profile-security': CustomerSecurityScreen,
   'profile-privacy': CustomerPrivacyScreen,
+  'profile-logout': CustomerLogoutScreen,
 };
 
 const privateScreens = { home: Home, branch: Branch, 'branch-edit': EditBranch, settings: Settings, panel: Panel, alerts: Alerts, tokens: Tokens, logs: Logs, people: People, 'map-draft': MapDraft, 'map-published': PublishedMap, approve: Approve, gateway: Gateway,

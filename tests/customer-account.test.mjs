@@ -97,6 +97,7 @@ function harness(screen = 'account', options = {}) {
   const entry = {
     account: account.default, details: account.CustomerDetailsScreen,
     security: account.CustomerSecurityScreen, privacy: account.CustomerPrivacyScreen,
+    logout: account.CustomerLogoutScreen,
   }[screen];
   const wrapper = () => entry({ go, back });
   function render() {
@@ -285,7 +286,7 @@ test('respuestas tardías de datos personales y contraseña no actualizan vistas
   }
 });
 
-test('Privacidad conserva contenido y retorno; cerrar sesión invoca el método existente', () => {
+test('Privacidad conserva contenido y retorno; cerrar sesión pide confirmación antes de invocar el método existente', () => {
   const privacy = harness('privacy');
   const html = privacy.html();
   for (const text of ['Privacidad', 'teléfono opcional', 'eliminación o anonimización', 'personal de la tienda']) assert.ok(html.includes(text), text);
@@ -293,7 +294,24 @@ test('Privacidad conserva contenido y retorno; cerrar sesión invoca el método 
   assert.equal(privacy.backCalls, 1);
   const account = harness();
   account.action('Cerrar sesión').onPress();
-  assert.equal(account.signedOut, 1);
+  assert.equal(account.signedOut, 0);
+  assert.equal(account.routes.at(-1), 'profile-logout');
+});
+
+test('la confirmación del cliente usa la pieza compartida y conserva cancelar y doble toque', () => {
+  const h = harness('logout');
+  const html = h.html();
+  for (const text of ['Cerrar sesión', '¿Quieres cerrar sesión?', 'iniciar sesión de nuevo', 'Sí, cerrar sesión', 'Cancelar']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.match(html, /data-role="client" data-active="profile"/);
+  h.action('Cancelar').onPress();
+  assert.equal(h.backCalls, 1);
+  assert.equal(h.signedOut, 0);
+  h.action('Sí, cerrar sesión').onPress();
+  assert.equal(h.signedOut, 1);
+  h.action('Sí, cerrar sesión').onPress();
+  assert.equal(h.signedOut, 1);
 });
 
 test('barra real de cliente respeta bloqueo y conserva sus cinco destinos', () => {
@@ -317,6 +335,7 @@ test('navegador abre las tres vistas de Cuenta, vuelve al origen y no admite rut
   const account = {
     __esModule: true, default: () => null, CustomerDetailsScreen: () => null,
     CustomerSecurityScreen: () => null, CustomerPrivacyScreen: () => null,
+    CustomerLogoutScreen: () => null,
   };
   const mod = new Module(filename);
   mod.filename = filename; mod.paths = Module._nodeModulePaths(dirname(filename));
@@ -343,6 +362,7 @@ test('navegador abre las tres vistas de Cuenta, vuelve al origen y no admite rut
     ['profile-details', account.CustomerDetailsScreen],
     ['profile-security', account.CustomerSecurityScreen],
     ['profile-privacy', account.CustomerPrivacyScreen],
+    ['profile-logout', account.CustomerLogoutScreen],
   ]) {
     render().props.go(route);
     assert.equal(render().type, Component);

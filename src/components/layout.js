@@ -53,14 +53,14 @@ export function ClientBottomNav({ go, active, appearance, disabled = false }) {
     </Pressable>)}</View>;
 }
 
-export function Screen({ children, go, active, nav: Nav = BottomNav, scrollEnabled = true }) {
+export function Screen({ children, go, active, nav: Nav = BottomNav, scrollEnabled = true, appearance }) {
   const insets = useSafeInsets();
   return <View style={L.screen}><ScrollView style={{ flex: 1 }} scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={[L.scroll, { paddingBottom: (L.scroll.paddingBottom || 20) + insets.bottom }]}>{children}</ScrollView>
-    {go && Nav ? <Nav go={go} active={active} /> : null}</View>;
+    {go && Nav ? <Nav go={go} active={active} appearance={appearance} /> : null}</View>;
 }
 
-export function ClientScreen({ children, go, active, scrollEnabled = true }) {
-  return <Screen go={go} active={active} nav={ClientBottomNav} scrollEnabled={scrollEnabled}>{children}</Screen>;
+export function ClientScreen({ children, go, active, scrollEnabled = true, appearance }) {
+  return <Screen go={go} active={active} nav={ClientBottomNav} scrollEnabled={scrollEnabled} appearance={appearance}>{children}</Screen>;
 }
 
 export function AuthScreen({ children }) {

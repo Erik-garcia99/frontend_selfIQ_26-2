@@ -186,3 +186,23 @@ test('mapa del personal resalta el estante recibido y vuelve a Productos con sus
   find(tree, Header).onBack();
   assert.deepEqual(routes.at(-1), ['products', undefined]);
 });
+
+test('MapPage comparte el marco con el cliente sin imponer la barra ni los tokens del personal', () => {
+  const { components } = uiHarness();
+  const ClientNav = ({ active, appearance }) => React.createElement('nav', { 'data-active': active,
+    'data-appearance': appearance });
+  const styles = { page: 'client-page', scroll: 'client-scroll', content: 'client-content' };
+  const tree = components.MapPage({ go() {}, active: 'map', nav: ClientNav, styles, scrollEnabled: false,
+    children: 'Plano' });
+  const root = find(tree, native.View);
+  assert.equal(root.style, 'client-page');
+  const scroll = find(tree, native.ScrollView);
+  assert.equal(scroll.style, 'client-scroll');
+  assert.equal(scroll.scrollEnabled, false);
+  assert.deepEqual(scroll.contentContainerStyle[0], 'client-content');
+  const clientNavProps = find(tree, ClientNav);
+  assert.equal(clientNavProps.active, 'map');
+  assert.equal(clientNavProps.appearance, 'soft');
+  const staff = components.MapPage({ go() {}, children: 'Plano' });
+  assert.equal(find(staff, nav).active, 'panel');
+});

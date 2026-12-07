@@ -19,7 +19,7 @@ const user = { id: 'person-1', role: 'owner', first_name: 'Ana', last_name: 'Pé
 function harness({ accountUser = user, save = async payload => payload, refresh = async () => user } = {}) {
   const slots = [], effects = [], queued = [], cache = new Map(), destinations = [], writes = [];
   let cursor = 0;
-  let seen = 0;
+  let seen = 0, signedOut = 0;
   const hooks = {
     ...React,
     useState(initial) {
@@ -52,7 +52,9 @@ function harness({ accountUser = user, save = async payload => payload, refresh 
       if (!id.startsWith('.')) return require(id);
       let path = resolve(dirname(filename), id);
       if (!extname(path)) path += '.js';
-      if (path.endsWith('/context/AuthContext.js')) return { useAuth: () => ({ user: accountUser }) };
+      if (path.endsWith('/context/AuthContext.js')) return {
+        useAuth: () => ({ user: accountUser, signOut: () => { signedOut++; } }),
+      };
       if (path.endsWith('/components/safeArea.js')) return { useSafeInsets: () => ({ bottom: 0 }) };
       if (path.endsWith('/utils/useAlertBadge.js')) return { useAlertBadge: () => ({ count: 3, markSeen: () => { seen += 1; } }) };
       if (path.endsWith('/services/settingsService.js')) return {
@@ -75,6 +77,7 @@ function harness({ accountUser = user, save = async payload => payload, refresh 
   const ui = load(resolve(root, 'components/account.js'));
   const ProfileForm = load(resolve(root, 'screens/settings/ProfileSettingsScreen.js')).ProfileForm;
   const Settings = load(resolve(root, 'screens/settings/SettingsScreen.js')).default;
+  const Logout = load(resolve(root, 'screens/settings/LogoutScreen.js')).default;
   const BottomNav = load(resolve(root, 'components/layout.js')).BottomNav;
   const go = route => destinations.push(route);
   return {
@@ -87,7 +90,14 @@ function harness({ accountUser = user, save = async payload => payload, refresh 
       return tree;
     },
     settings: () => Settings({ go }),
+    logout: () => {
+      cursor = 0;
+      const tree = Logout({ go });
+      while (queued.length) queued.shift()();
+      return tree;
+    },
     html: tree => renderToStaticMarkup(tree),
+    get signedOut() { return signedOut; },
     unmount() { effects.forEach(effect => effect?.cleanup?.()); },
   };
 }
@@ -251,4 +261,23 @@ test('los errores de guardado usan texto cotidiano sin mensajes internos', () =>
     const message = profileSaveError({ status, message: 'SQL HTTP internal' });
     assert.equal(/SQL|HTTP|internal/.test(message), false);
   }
+});
+
+test('la confirmación del personal usa el marco de Cuenta y conserva cancelar y doble toque', () => {
+  const screen = harness();
+  const tree = screen.logout();
+  const html = screen.html(tree);
+  for (const text of ['Cerrar sesión', '¿Quieres cerrar sesión?', 'iniciar sesión de nuevo',
+    'Sí, cerrar sesión', 'Cancelar']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.match(html, /Volver a Mi cuenta/);
+  assert.doesNotMatch(html, /Administra el acceso desde este dispositivo/);
+  find(tree, screen.ui.LogoutConfirm).onCancel();
+  assert.equal(screen.destinations.at(-1), 'settings');
+  assert.equal(screen.signedOut, 0);
+  find(screen.logout(), screen.ui.LogoutConfirm).onConfirm();
+  assert.equal(screen.signedOut, 1);
+  find(screen.logout(), screen.ui.LogoutConfirm).onConfirm();
+  assert.equal(screen.signedOut, 1);
 });

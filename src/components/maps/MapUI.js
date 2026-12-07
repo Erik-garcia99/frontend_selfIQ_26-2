@@ -5,18 +5,21 @@ import { useSafeInsets } from '../safeArea';
 import DetailsIcon from '../DetailsIcon';
 import { mapStyles as S } from '../../theme/maps';
 
-export function MapPage({ children, go, scrollEnabled = true }) {
+// Marco común de consulta del mapa. El personal usa sus valores por defecto;
+// el cliente pasa su navegación y sus tokens, sin volver al marco antiguo.
+export function MapPage({ children, go, scrollEnabled = true, nav: Nav = BottomNav,
+  active = 'panel', appearance = 'soft', styles = S }) {
   const insets = useSafeInsets();
-  return <View style={S.page}>
-    <ScrollView style={S.scroll} scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>{children}</ScrollView>
-    <BottomNav go={go} active="panel" appearance="soft" />
+  return <View style={styles.page}>
+    <ScrollView style={styles.scroll} scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, { paddingBottom: 24 + insets.bottom }]}>{children}</ScrollView>
+    <Nav go={go} active={active} appearance={appearance} />
   </View>;
 }
 
-export function MapHeader({ title, subtitle, back = 'Tienda', onBack }) {
+export function MapHeader({ title, subtitle, back = 'Tienda', onBack, plainBack = false }) {
   return <View style={S.header}>
-    {onBack ? <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${back}`}
+    {onBack ? <Pressable accessibilityRole="button" accessibilityLabel={plainBack ? back : `Volver a ${back}`}
       onPress={onBack} style={({ pressed }) => [S.back, pressed && S.pressed]}>
       <Text style={S.backText}>‹ {back}</Text>
     </Pressable> : null}

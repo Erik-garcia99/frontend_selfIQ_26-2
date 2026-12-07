@@ -86,6 +86,28 @@ export function AccountRow({ label, detail, icon, onPress, last = false }) {
   </Pressable>;
 }
 
+// Confirmación compartida: personal y cliente usan la misma pieza. La acción
+// sensible conserva su confirmación, con rojo suave y siempre acompañado de
+// texto. No cambia sesión, permisos ni el método de cierre existente.
+export function LogoutConfirm({ onConfirm, onCancel, busy = false }) {
+  return <View style={S.confirmGroup}>
+    <View style={S.confirmCard}>
+      <AccountIcon name="logout" danger />
+      <Text accessibilityRole="header" style={S.confirmTitle}>¿Quieres cerrar sesión?</Text>
+      <Text style={S.detail}>Tendrás que iniciar sesión de nuevo para volver a entrar a SelfIQ.</Text>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }}
+      disabled={busy} onPress={onConfirm} style={({ pressed }) => [S.confirmAction, busy && S.disabled, pressed && S.pressed]}>
+      <AccountIcon name="logout" danger />
+      <Text style={[S.rowLabel, S.dangerText]}>Sí, cerrar sesión</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }}
+      disabled={busy} onPress={onCancel} style={({ pressed }) => [S.confirmCancel, busy && S.disabled, pressed && S.pressed]}>
+      <Text style={S.confirmCancelText}>Cancelar</Text>
+    </Pressable>
+  </View>;
+}
+
 export function AccountField({ label, error, hint, ...props }) {
   const [focused, setFocused] = useState(false);
   return <View style={S.field}>
