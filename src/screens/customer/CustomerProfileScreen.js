@@ -19,6 +19,7 @@ export default function CustomerProfileScreen({ go }) {
     <AccountSection title="Tu cuenta">
       <AccountRow label="Datos personales" icon="person" onPress={() => go('profile-details')} />
       <AccountRow label="Seguridad y contraseña" icon="lock" onPress={() => go('profile-security')} />
+      <AccountRow label="Preferencias de avisos" icon="bell" onPress={() => go('profile-notifications')} />
       <AccountRow label="Privacidad" icon="lock" onPress={() => go('profile-privacy')} last />
     </AccountSection>
     <Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={() => go('profile-logout')}
@@ -45,10 +46,13 @@ export function CustomerPrivacyScreen({ go, back }) {
   return <AccountPage {...clientPage} title="Privacidad" go={go} back onBack={back}>
     <View style={S.formGroup}>
       <Text style={S.detail}>
-        Finalidad: gestionar tu cuenta y mostrar tus compras. Datos mínimos: nombre, correo y teléfono opcional.
+        Finalidad: gestionar tu cuenta, guardar favoritos y conservar tus preferencias de promociones. Datos mínimos: nombre, correo y teléfono opcional.
         Retención: mientras tu cuenta esté activa. Para solicitar la eliminación o anonimización de tus datos,
         contacta al personal de la tienda.
       </Text>
+      <Text style={S.detail}>Los favoritos se conservan hasta que los quites o se elimine la cuenta o el producto.
+        Las preferencias se guardan por tienda hasta eliminar la cuenta o la tienda. Desactivarlas conserva tu decisión
+        y no borra tus favoritos. El personal no puede consultar tus listas ni preferencias personales.</Text>
     </View>
   </AccountPage>;
 }

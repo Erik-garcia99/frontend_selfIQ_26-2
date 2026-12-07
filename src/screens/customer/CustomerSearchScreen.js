@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { ClientBottomNav } from '../../components/layout';
@@ -6,6 +6,7 @@ import { AccountIcon } from '../../components/account';
 import BranchSelector from '../../components/BranchSelector';
 import { useSafeInsets } from '../../components/safeArea';
 import { getCustomerCategories, getCustomerProducts } from '../../services/customerService';
+import { getFavorites, saveFavorite, removeFavorite } from '../../services/favoriteService';
 import { guideMessage } from '../../services/guideService';
 import { useCustomerBranches } from '../../utils/useCustomerBranches';
 import { CategoryChips, CategorySheet, ProductSheet, ProductsPager } from '../devices/ProductsUI';
@@ -15,12 +16,18 @@ import { SearchAction, SearchIcon, SearchLoading, SearchNotice, SearchProductRow
 import { customerSearchStyles as S, customerSearchTokens as C } from '../../theme/customerSearch';
 
 const PAGE_SIZE = 5;
+function withoutNoticeTarget(filters) {
+  const next = { ...filters };
+  delete next.productId;
+  return next;
+}
 
 // El endpoint no filtra por estante. Solo en ese recorrido se consultan todas
 // las páginas antes de filtrar/paginar; una página vacía no prueba un estante vacío.
 export async function loadSearchProducts(token, branchId, filters, isCurrent = () => true) {
   const { query, category, page, shelfId } = filters;
   const options = { q: query, category, page: shelfId ? 1 : page, pageSize: shelfId ? 50 : PAGE_SIZE };
+  if (filters.productId) options.productId = filters.productId;
   const first = await getCustomerProducts(token, branchId, options);
   if (!shelfId || !isCurrent()) return first;
   let items = first.items || [];
@@ -34,7 +41,7 @@ export async function loadSearchProducts(token, branchId, filters, isCurrent = (
     total_pages: Math.max(1, Math.ceil(matching.length / PAGE_SIZE)) };
 }
 
-export default function CustomerSearchScreen({ go, back, params }) {
+export default function CustomerSearchScreen({ go, back, params, favoritesOnly = false }) {
   const { accessToken } = useAuth();
   const insets = useSafeInsets();
   const branchState = useCustomerBranches(accessToken, params?.branchId);
@@ -42,6 +49,7 @@ export default function CustomerSearchScreen({ go, back, params }) {
   const [filters, setFilters] = useState({
     query: params?.query || '', category: params?.category || '',
     page: params?.page || 1, shelfId: params?.shelfId || null,
+    ...(params?.productId ? { productId: params.productId } : {}),
   });
   const [draftQuery, setDraftQuery] = useState(params?.query || '');
   const [categories, setCategories] = useState([]);
@@ -53,10 +61,38 @@ export default function CustomerSearchScreen({ go, back, params }) {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const guide = useCustomerGuide(accessToken, branchId);
+  const favoriteLock = useRef(false);
+  const alive = useRef(false);
+  const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const [favoriteError, setFavoriteError] = useState('');
+  const [favoriteOverrides, setFavoriteOverrides] = useState({});
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, [accessToken]);
+
+  async function toggleFavorite(product) {
+    if (favoriteLock.current) return;
+    favoriteLock.current = true;
+    setFavoriteBusy(true); setFavoriteError('');
+    const selected = favoriteOverrides[product.id] ?? product.is_favorite;
+    try {
+      if (selected) await removeFavorite(accessToken, product.id);
+      else await saveFavorite(accessToken, product.id);
+      if (!alive.current) return;
+      setFavoriteOverrides(previous => ({ ...previous, [product.id]: !selected }));
+      if (favoritesOnly) setAttempt(value => value + 1);
+    } catch {
+      if (alive.current) setFavoriteError('No pudimos confirmar el cambio en favoritos. Intenta de nuevo.');
+    } finally {
+      favoriteLock.current = false;
+      if (alive.current) setFavoriteBusy(false);
+    }
+  }
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setFilters(previous => previous.query === draftQuery ? previous : { ...previous, query: draftQuery, page: 1 });
+      setFilters(previous => previous.query === draftQuery ? previous : { ...withoutNoticeTarget(previous), query: draftQuery, page: 1 });
     }, 300);
     return () => clearTimeout(timer);
   }, [draftQuery]);
@@ -85,7 +121,9 @@ export default function CustomerSearchScreen({ go, back, params }) {
       if (!accessToken || !branchId) { setLoading(false); return; }
       setLoading(true);
       try {
-        const data = await loadSearchProducts(accessToken, branchId, filters, () => active);
+        const data = favoritesOnly
+          ? await getFavorites(accessToken, branchId, { q: filters.query, category: filters.category, page: filters.page, pageSize: PAGE_SIZE })
+          : await loadSearchProducts(accessToken, branchId, filters, () => active);
         if (active && data) {
           if (filters.page > data.total_pages) {
             setFilters(previous => ({ ...previous, page: Math.max(1, data.total_pages) }));
@@ -100,14 +138,16 @@ export default function CustomerSearchScreen({ go, back, params }) {
       }
     });
     return () => { active = false; };
-  }, [accessToken, branchId, filters, attempt]);
+  }, [accessToken, branchId, filters, attempt, favoritesOnly]);
 
   const selectedBranch = branches.find(item => item.id === branchId);
-  const ready = !!selectedBranch && !branchError && !branchLoading;
+  const noticeBranchMissing = !!filters.productId && !!params?.branchId && !branchLoading && !branchError
+    && !branches.some(item => item.id === params.branchId);
+  const ready = !!selectedBranch && !branchError && !branchLoading && !noticeBranchMissing;
   const currentResult = result.filters === filters && result.branchId === branchId;
   const searching = loading || !currentResult || draftQuery !== filters.query;
   const chooseCategory = category => {
-    setFilters(previous => ({ ...previous, category, page: 1 }));
+    setFilters(previous => ({ ...withoutNoticeTarget(previous), category, page: 1 }));
     setCategorySheet(false);
   };
   const chooseBranch = id => {
@@ -136,9 +176,11 @@ export default function CustomerSearchScreen({ go, back, params }) {
           style={({ pressed }) => [S.back, pressed && S.pressed]}>
           <AccountIcon name="back" /><Text style={S.backText}>Volver</Text>
         </Pressable>
-        <Text accessibilityRole="header" style={S.title}>Buscar</Text>
+        <Text accessibilityRole="header" style={S.title}>{favoritesOnly ? 'Favoritos' : 'Buscar'}</Text>
       </View>
-      <BranchSelector appearance="home" {...branchState} selectBranch={chooseBranch} />
+      {noticeBranchMissing ? <SearchNotice title="La tienda de este aviso ya no está disponible"
+        action={<SearchAction onPress={() => setFilters(previous => ({ ...withoutNoticeTarget(previous), page: 1 }))}>Buscar en otra tienda</SearchAction>} />
+        : <BranchSelector appearance="home" {...branchState} selectBranch={chooseBranch} />}
       {branchError ? <SearchNotice title="No pudimos cargar las tiendas" error
         onRetry={reloadBranches}>Intenta de nuevo para consultar el catálogo.</SearchNotice> : null}
       {!branchLoading && !branchError && !branches.length ? <SearchNotice title="No hay tiendas disponibles" /> : null}
@@ -146,7 +188,7 @@ export default function CustomerSearchScreen({ go, back, params }) {
         <SearchIcon name="search" />
         <TextInput accessibilityLabel="Buscar productos" placeholder="Buscar productos…" placeholderTextColor={C.secondary}
           autoCapitalize="none" autoCorrect={false} returnKeyType="search" value={draftQuery} onChangeText={setDraftQuery}
-          editable={ready} style={S.input} onSubmitEditing={() => setFilters(previous => ({ ...previous, query: draftQuery, page: 1 }))} />
+          editable={ready} style={S.input} onSubmitEditing={() => setFilters(previous => ({ ...withoutNoticeTarget(previous), query: draftQuery, page: 1 }))} />
         {draftQuery ? <Pressable accessibilityRole="button" accessibilityLabel="Borrar búsqueda"
           onPress={() => setDraftQuery('')} style={S.iconButton}><SearchIcon name="close" /></Pressable> : null}
       </View>
@@ -159,21 +201,31 @@ export default function CustomerSearchScreen({ go, back, params }) {
           <Text style={S.detail}>Productos del estante seleccionado</Text>
           <SearchAction secondary onPress={() => setFilters(previous => ({ ...previous, shelfId: null, page: 1 }))}>Ver todos los estantes</SearchAction>
         </View> : null}
-        <Text accessibilityRole="header" style={S.section}>{filters.query ? 'Resultados de búsqueda' : 'Productos'}</Text>
+        {filters.productId ? <View style={S.destination}>
+          <Text style={S.detail}>Producto del aviso</Text>
+          <SearchAction secondary onPress={() => setFilters(previous => ({ ...withoutNoticeTarget(previous), page: 1 }))}>Ver todo el catálogo</SearchAction>
+        </View> : null}
+        <Text accessibilityRole="header" style={S.section}>{filters.query ? 'Resultados de búsqueda' : favoritesOnly ? 'Tus productos guardados' : 'Productos'}</Text>
+        {favoriteError ? <SearchNotice title="Revisa tus favoritos" error>{favoriteError}</SearchNotice> : null}
         {error && currentResult ? <SearchNotice title="No pudimos cargar los productos" error onRetry={() => setAttempt(value => value + 1)}>
           Revisa tu conexión e intenta de nuevo.
         </SearchNotice> : searching ? <SearchLoading>Buscando productos…</SearchLoading>
           : result.items.length ? <View style={S.group}>{result.items.map((product, index) => <SearchProductRow
-            key={product.id} product={product} separated={index > 0} onMap={() => openMap(product)} onGuide={() => guide.start(product)} />)}</View>
-            : <SearchNotice title={filters.query || filters.category ? 'Ningún producto coincide' : 'No hay productos para mostrar'}>
-              {filters.query || filters.category ? 'Prueba con otra palabra o cambia la categoría.' : 'No encontramos productos en esta selección.'}
+            key={product.id} product={{ ...product, is_favorite: favoriteOverrides[product.id] ?? product.is_favorite }}
+            favoriteBusy={favoriteBusy} onFavorite={() => toggleFavorite(product)}
+            separated={index > 0} onMap={() => openMap(product)} onGuide={() => guide.start(product)} />)}</View>
+            : <SearchNotice title={filters.productId ? 'Este producto ya no está disponible en el catálogo' : filters.query || filters.category ? 'Ningún producto coincide' : favoritesOnly ? 'Aún no tienes favoritos' : 'No hay productos para mostrar'}
+              action={favoritesOnly ? <SearchAction onPress={() => go('search', { branchId })}>Buscar productos</SearchAction> : null}>
+              {filters.query || filters.category ? 'Prueba con otra palabra o cambia la categoría.' : favoritesOnly
+                ? 'Guarda productos desde Buscar para tenerlos a mano.' : 'No encontramos productos en esta selección.'}
             </SearchNotice>}
         {!error && !searching ? <ProductsPager page={filters.page} totalPages={result.total_pages}
           onPrevious={() => setFilters(previous => ({ ...previous, page: previous.page - 1 }))}
           onNext={() => setFilters(previous => ({ ...previous, page: previous.page + 1 }))} /> : null}
       </> : null}
     </ScrollView>
-    <ClientBottomNav go={go} active="search" appearance="soft" />
+    <ClientBottomNav go={next => go(next, { branchId }, { ...filters, query: draftQuery, branchId })}
+      active={favoritesOnly ? 'favorites' : 'search'} appearance="soft" />
     <CategorySheet visible={categorySheet} categories={categories} selected={filters.category} onSelect={chooseCategory} onClose={() => setCategorySheet(false)} />
     <ProductSheet visible={!!active} title={guideTitle} onClose={guide.close} busy={guide.busy}>
       {active ? <>

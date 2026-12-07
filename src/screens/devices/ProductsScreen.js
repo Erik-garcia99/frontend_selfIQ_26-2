@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useDevices } from './DeviceUI';
-import { describeError } from '../../utils/errorMessages';
 import { useAuth } from '../../context/AuthContext';
 import { canManage } from '../../utils/validation';
 import { useCatalog } from '../../utils/useCatalog';
 import { useDebouncedValue } from '../../utils/useDebouncedValue';
 import {
   ProductsPage, ProductsSearch, ProductsSection, ProductRow, ProductNotice,
-  ProductsAction, ProductLink, ProductField, ProductSheet,
+  ProductsAction, ProductLink, ProductSheet,
   CategoryChips, CategorySheet, ProductsPager,
 } from './ProductsUI';
 import { productsStyles as P } from '../../theme/products';
+import ProductEditor from './ProductEditor';
 
 export default function ProductsScreen({ go, params }) {
   const { branchId } = useDevices();
@@ -29,10 +29,8 @@ export function ProductsWorkspace({ go, params }) {
   const [page, setPage] = useState(Number.isInteger(initial?.page) && initial.page > 0 ? initial.page : 1);
   const [showCategories, setShowCategories] = useState(false);
   const [showForm, setShowForm] = useState(false);
-  const [sku, setSku] = useState('');
-  const [name, setName] = useState('');
+  const [editingId, setEditingId] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
 
   const q = useDebouncedValue(search.trim(), 250);
@@ -53,31 +51,20 @@ export function ProductsWorkspace({ go, params }) {
   function closeForm() {
     if (busy) return;
     setShowForm(false);
-    setSku('');
-    setName('');
-    setError('');
+    setEditingId(null);
   }
 
-  async function create() {
-    if (busy || !sku.trim() || !name.trim()) return;
-    setBusy(true);
-    setError('');
-    setSaved('');
-    try {
-      const result = await d.mutate('createProduct', { sku: sku.trim(), name: name.trim() });
-      setSku('');
-      setName('');
-      setShowForm(false);
-      setSaved(`Producto "${result.name}" creado.`);
+  function savedProduct(result) {
+    setShowForm(false);
+    setSaved(editingId ? `Producto "${result.name}" actualizado.` : `Producto "${result.name}" creado.`);
+    if (!editingId) {
       setCategory('');
       setSearch('');
       setPage(1);
-      catalog.reload();
-    } catch (failure) {
-      setError(describeError(failure).message);
-    } finally {
-      setBusy(false);
     }
+    setEditingId(null);
+    setBusy(false);
+    catalog.reload();
   }
 
   // El recuento viene del servidor: nunca es un número de muestra.
@@ -98,7 +85,7 @@ export function ProductsWorkspace({ go, params }) {
       go('test-product-light');
     }} /> : null}
 
-    {saved ? <ProductNotice title="Producto creado">{saved}</ProductNotice> : null}
+    {saved ? <ProductNotice title="Cambios guardados">{saved}</ProductNotice> : null}
 
     <ProductsSection title="Catálogo" count={count}>
       {catalog.loading
@@ -114,6 +101,7 @@ export function ProductsWorkspace({ go, params }) {
             </ProductNotice>
             : <>
               {catalog.items.map((product, index) => <ProductRow key={product.id} product={product} separated={index > 0}
+                onEdit={manage ? () => { setEditingId(product.id); setShowForm(true); setSaved(''); } : undefined}
                 disabled={busy} onViewLocation={() => {
                   if (busy || !branchId || !product.shelfId) return;
                   go('map-published', { branchId, shelfId: product.shelfId, back: 'products',
@@ -130,20 +118,12 @@ export function ProductsWorkspace({ go, params }) {
     <ProductsAction secondary onPress={catalog.reload} disabled={catalog.loading}>Actualizar</ProductsAction>
 
     {manage ? <>
-      <ProductsAction onPress={() => { setShowForm(true); setError(''); setSaved(''); }} disabled={busy}>
+      <ProductsAction onPress={() => { setEditingId(null); setShowForm(true); setSaved(''); }} disabled={busy}>
         Nuevo producto
       </ProductsAction>
-      <ProductSheet visible={showForm} title="Nuevo producto" onClose={closeForm} busy={busy}>
-        {error ? <ProductNotice title="No se pudo guardar" tone="error">{error}</ProductNotice> : null}
-        <ProductField label="SKU" value={sku} onChangeText={value => { setSku(value); setError(''); }}
-          placeholder="Ej. SKU-001" editable={!busy} autoCapitalize="characters" />
-        <ProductField label="Nombre del producto" value={name} onChangeText={value => { setName(value); setError(''); }}
-          placeholder="Ej. Agua natural 600 ml" editable={!busy} />
-        <ProductsAction loading={busy} loadingLabel="Guardando…"
-          disabled={busy || !sku.trim() || !name.trim()} onPress={create}>
-          Guardar producto
-        </ProductsAction>
-        <ProductsAction secondary disabled={busy} onPress={closeForm}>Cancelar</ProductsAction>
+      <ProductSheet visible={showForm} title={editingId ? 'Editar producto' : 'Nuevo producto'} onClose={closeForm} busy={busy}>
+        {showForm ? <ProductEditor key={editingId || 'new'} productId={editingId} branchId={branchId}
+          accessToken={accessToken} mutate={d.mutate} onBusy={setBusy} onSaved={savedProduct} onCancel={closeForm} /> : null}
       </ProductSheet>
     </> : null}
 

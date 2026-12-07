@@ -8,6 +8,7 @@ import { useSafeInsets } from '../../components/safeArea';
 import { homeTokens as T } from '../../theme/home';
 import { shelvesStyles as S } from '../../theme/shelves';
 import { productsStyles as P } from '../../theme/products';
+import { salePriceLabel } from '../../utils/productForm';
 
 // Botones, avisos y panel comparten estilos con Estantes: el usuario ve los
 // mismos controles en pantallas distintas.
@@ -56,11 +57,17 @@ export function ProductsSection({ title, count, children }) {
   </View>;
 }
 
-export function ProductRow({ product, separated = false, onViewLocation, disabled = false }) {
+export function ProductRow({ product, separated = false, onViewLocation, onEdit, disabled = false }) {
   return <View style={[P.row, separated && P.separator]}>
     <View style={P.rowBody}>
       <Text style={P.name}>{product.name}</Text>
       <Text style={P.detail}>{product.sku ? `SKU · ${product.sku}` : 'Sin SKU'}</Text>
+      <Text style={P.name}>{salePriceLabel(product.salePrice)}</Text>
+      {onEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`Editar ${product.name}`}
+        disabled={disabled} accessibilityState={{ disabled }} onPress={onEdit}
+        style={({ pressed }) => [P.locationLink, disabled && S.disabled, pressed && S.pressed]}>
+        <Text style={P.locationText}>Editar producto</Text>
+      </Pressable> : null}
       {product.shelfId ? <>
         <Text style={P.detail}>{product.shelfName || 'Estante asociado'}{product.location ? ` · ${product.location}` : ''}</Text>
         {onViewLocation ? <Pressable accessibilityRole="button"
@@ -162,11 +169,27 @@ export function ProductsPager({ page, totalPages, onPrevious, onNext }) {
   </View>;
 }
 
-export function ProductField({ label, ...props }) {
+export function ProductField({ label, error, inputRef, ...props }) {
   return <View style={P.field}>
     <Text style={P.fieldLabel}>{label}</Text>
-    <TextInput accessibilityLabel={label} placeholderTextColor={T.secondary} style={P.input} {...props} />
+    <TextInput ref={inputRef} accessibilityLabel={label} accessibilityHint={error || undefined}
+      placeholderTextColor={T.secondary} style={P.input} {...props} />
+    {error ? <Text style={P.fieldError} accessibilityLiveRegion="polite">{error}</Text> : null}
   </View>;
+}
+
+export function ProductSupplierChoices({ suppliers, selected, onToggle, disabled }) {
+  return suppliers.map(supplier => {
+    const checked = selected.includes(supplier.id);
+    const off = disabled || (supplier.active === false && !checked);
+    return <Pressable key={supplier.id} accessibilityRole="checkbox"
+      accessibilityLabel={supplier.name} accessibilityState={{ checked, disabled: off }}
+      disabled={off} onPress={() => onToggle(supplier.id)}
+      style={({ pressed }) => [P.choice, checked && P.chipSelected, off && S.disabled, pressed && S.pressed]}>
+      <Text style={P.linkText}>{supplier.name}{supplier.active === false ? ' · Inactivo' : ''}</Text>
+      <Text style={P.locationText}>{checked ? 'Seleccionado' : 'Seleccionar'}</Text>
+    </Pressable>;
+  });
 }
 
 export function ProductSheet({ visible, title, onClose, busy = false, children }) {

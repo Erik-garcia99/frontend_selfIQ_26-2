@@ -92,7 +92,7 @@ test('el catálogo pide siete productos por página con búsqueda, categoría y 
   assert.equal(state.loading, false);
   assert.equal(state.error, '');
   assert.deepEqual(state.items, [{ id: 'p1', name: 'Leche entera', sku: 'SKU-1', active: true, category: 'Lácteos',
-    shelfId: null, shelfName: '', location: '' }]);
+    salePrice: null, shelfId: null, shelfName: '', location: '' }]);
   assert.equal(state.total, 15);
   assert.equal(state.totalPages, 3);
   assert.deepEqual(state.categories, ['Lácteos', 'Bebidas']);

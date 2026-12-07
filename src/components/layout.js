@@ -9,6 +9,7 @@ import { homeStyles as H } from '../theme/home';
 import { styles as legacyNavStyles } from '../theme/styles';
 import { STAFF_TABS, staffBackLabel } from '../utils/staffNavigation';
 import StaffTabIcon from './StaffTabIcon';
+import HeartIcon from './HeartIcon';
 
 // Primitivas del rediseño. Todo lo que sigue está medido sobre los frames de
 // Figma: contenedor 374, filas de 58, campos de 52/73, radios 16/20/24.
@@ -39,7 +40,7 @@ export function ClientBottomNav({ go, active, appearance, disabled = false }) {
     ['home', 'Inicio'],
     ['search', 'Buscar'],
     ['map', 'Mapa'],
-    ['purchases', 'Compras'],
+    ['favorites', 'Favoritos'],
     ['profile', 'Perfil'],
   ];
   return <View style={soft ? H.navigation : L.nav}>{tabs.map(([id, label]) =>
@@ -47,8 +48,10 @@ export function ClientBottomNav({ go, active, appearance, disabled = false }) {
       disabled={disabled} accessibilityState={{ selected: active === id, disabled }}
       onPress={() => { if (!disabled) go?.(id); }} style={soft ? H.navItem : L.navItem}>
       {soft ? <View style={[H.navIconWrap, active === id && H.navSelected]}>
-        <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />
-      </View> : <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />}
+        {id === 'favorites' ? <HeartIcon color={active === id ? C.navActive : C.navIdle} />
+          : <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />}
+      </View> : id === 'favorites' ? <HeartIcon color={active === id ? C.navActive : C.navIdle} />
+        : <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />}
       <Text style={soft ? [H.navText, active === id && H.navTextSelected] : [L.navText, active === id && L.navTextActive]}>{label}</Text>
     </Pressable>)}</View>;
 }

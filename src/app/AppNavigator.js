@@ -66,6 +66,10 @@ import CustomerHome from '../screens/customer/CustomerHomeScreen';
 import CustomerSearch from '../screens/customer/CustomerSearchScreen';
 import CustomerMap from '../screens/customer/CustomerMapScreen';
 import CustomerPurchases from '../screens/customer/CustomerPurchasesScreen';
+import CustomerFavorites from '../screens/customer/CustomerFavoritesScreen';
+import CustomerPromotionPreferences from '../screens/customer/CustomerPromotionPreferencesScreen';
+import CustomerNotifications from '../screens/customer/CustomerNotificationsScreen';
+import { CustomerInboxProvider } from '../context/CustomerInboxContext';
 import CustomerProfile, { CustomerDetailsScreen, CustomerSecurityScreen, CustomerPrivacyScreen, CustomerLogoutScreen } from '../screens/customer/CustomerProfileScreen';
 
 const publicScreens = { login: Login, register: Register, recovery: Recovery };
@@ -75,9 +79,12 @@ const customerScreens = {
   search: CustomerSearch,
   map: CustomerMap,
   purchases: CustomerPurchases,
+  favorites: CustomerFavorites,
   profile: CustomerProfile,
   'profile-details': CustomerDetailsScreen,
   'profile-security': CustomerSecurityScreen,
+  'profile-notifications': CustomerPromotionPreferences,
+  notifications: CustomerNotifications,
   'profile-privacy': CustomerPrivacyScreen,
   'profile-logout': CustomerLogoutScreen,
 };
@@ -104,6 +111,7 @@ function PublicNavigator() {
 }
 
 function CustomerNavigator() {
+  const { accessToken } = useAuth();
   const [route, setRoute] = useState('home');
   const [params, setParams] = useState(null);
   const [history, setHistory] = useState([]);
@@ -125,7 +133,9 @@ function CustomerNavigator() {
     setParams(prev.params);
   };
   const Screen = customerScreens[route] || CustomerHome;
-  return <Screen key={route} go={go} back={back} params={params} />;
+  return <CustomerInboxProvider accessToken={accessToken}>
+    <Screen key={route} go={go} back={back} params={params} />
+  </CustomerInboxProvider>;
 }
 
 function StaffNavigator() {
@@ -152,7 +162,7 @@ export function AppNavigator() {
 
   const isCustomer = user?.role?.toLowerCase() === 'customer';
   if (isCustomer) {
-    return <CustomerNavigator />;
+    return <CustomerNavigator key={`${user?.id}:${user?.organization_id}`} />;
   }
 
   return (

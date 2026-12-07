@@ -88,6 +88,12 @@ function harness(options = {}) {
     mod.require = id => {
       if (id === 'react') return { ...React, ...hooks };
       if (id === 'react-native') return reactNative;
+      if (id.endsWith('/context/CustomerInboxContext')) return { useCustomerInbox: () => ({
+        unreadCount: null, loading: false, error: false, ...options.inbox,
+      }) };
+      if (id.endsWith('/components/account')) return { AccountRow: ({ label, detail, onPress }) =>
+        React.createElement(reactNative.Pressable, { accessibilityLabel: label, onPress },
+          React.createElement(reactNative.Text, null, label), React.createElement(reactNative.Text, null, detail)) };
       if (id.endsWith('/components/layout')) return { ClientBottomNav };
       if (id.endsWith('/context/AuthContext')) return { useAuth: () => ({ accessToken: 'token-1' }) };
       if (id.endsWith('/services/customerService')) return service;
@@ -212,4 +218,19 @@ test('los accesos rápidos y la barra conservan sus rutas', async () => {
   await h.action('Buscar productos').props.onPress();
   await h.action('Estantes y ubicaciones').props.onPress();
   assert.deepEqual(h.routes, ['search', 'map']);
+});
+
+test('B3 Inicio muestra contador real de Mis avisos y conserva un acceso contextual', async () => {
+  const h = harness({ inbox: { unreadCount: 3 } });
+  await h.loaded();
+  assert.match(h.html(), /3 sin leer/);
+  await h.action('Mis avisos').props.onPress();
+  assert.deepEqual(h.routes, ['notifications']);
+});
+
+test('B3 error o consulta pendiente no se presenta como cero avisos', async () => {
+  for (const inbox of [{ unreadCount: null, loading: true }, { unreadCount: 0, error: true }]) {
+    const h = harness({ inbox }); await h.loaded();
+    assert.doesNotMatch(h.html(), /No tienes avisos sin leer|0 sin leer/);
+  }
 });

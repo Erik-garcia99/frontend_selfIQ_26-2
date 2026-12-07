@@ -36,16 +36,16 @@ export function AccountIcon({ name, danger = false }) {
 
 export function AccountPage({
   title, children, go, back = false, busy = false,
-  nav: Nav = BottomNav, active = 'settings', backRoute = 'settings', onBack,
+  nav: Nav = BottomNav, active = 'settings', backRoute = 'settings', onBack, backLabel = 'Mi cuenta',
 }) {
   const insets = useSafeInsets();
   return <View style={S.page}>
     <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled"
       contentContainerStyle={[S.content, { paddingBottom: S.content.paddingBottom + insets.bottom }]}>
       <View style={S.header}>
-        {back ? <Pressable accessibilityRole="button" accessibilityLabel="Volver a Mi cuenta"
+        {back ? <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${backLabel}`}
           disabled={busy} onPress={onBack || (() => go(backRoute))} style={({ pressed }) => [S.back, busy && S.disabled, pressed && S.pressed]}>
-          <AccountIcon name="back" /><Text style={S.backText}>Mi cuenta</Text>
+          <AccountIcon name="back" /><Text style={S.backText}>{backLabel}</Text>
         </Pressable> : null}
         <Text accessibilityRole="header" style={S.title}>{title}</Text>
       </View>

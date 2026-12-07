@@ -11,6 +11,7 @@ import NoReading from '../../components/NoReading';
 import { customerHomeStyles as S, customerHomeTokens as C } from '../../theme/customerHome';
 import BranchSelector from '../../components/BranchSelector';
 import { useCustomerBranches } from '../../utils/useCustomerBranches';
+import CustomerInboxLink from './CustomerInboxLink';
 
 const AFORO = {
   available: {
@@ -147,6 +148,7 @@ export default function CustomerHomeScreen({ go, back, params }) {
         </View>
       </View>
 
+      <CustomerInboxLink onPress={() => go('notifications', null, { branchId: selectedBranchId })} />
       <View>
         <Text accessibilityRole="header" style={S.section}>¿Qué deseas hacer?</Text>
         <View style={S.quickCard}>

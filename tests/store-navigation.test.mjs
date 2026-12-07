@@ -136,12 +136,12 @@ test('una sola barra del personal conserva rutas, contador y selección con las 
   assert.equal(screen.seen, 1);
 });
 
-test('la barra y los destinos del cliente no cambian en R4', () => {
+test('B1 sustituye solo Compras por Favoritos en la barra del cliente', () => {
   const screen = harness();
   const routes = [];
   const client = screen.layout.ClientBottomNav({ go: route => routes.push(route), active: 'home' });
   React.Children.toArray(client.props.children).forEach(button => button.props.onPress());
-  assert.deepEqual(routes, ['home', 'search', 'map', 'purchases', 'profile']);
+  assert.deepEqual(routes, ['home', 'search', 'map', 'favorites', 'profile']);
 });
 
 test('la ocupación por cámara tiene un nombre explícito y conserva su ruta', () => {

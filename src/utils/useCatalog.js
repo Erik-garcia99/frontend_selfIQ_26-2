@@ -38,6 +38,7 @@ export function useCatalog({ accessToken, branchId, q = '', category = '', page 
           id: item.id,
           name: item.name || '',
           sku: item.sku || '',
+          salePrice: item.sale_price ?? null,
           active: item.is_active !== false,
           category: item.category || '',
           shelfId: item.shelf_id || null,

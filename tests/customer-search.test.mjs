@@ -85,6 +85,20 @@ function harness(options = {}) {
     },
     getGuideRequest: async () => ({}),
   };
+  const favoriteService = {
+    getFavorites: async (_token, id, filters) => {
+      calls.push(['favorites', id, filters]);
+      return options.favorites ? options.favorites(id, filters) : { items: [product({ is_favorite: true })], total_pages: 1 };
+    },
+    saveFavorite: async (_token, id) => {
+      calls.push(['save-favorite', id]);
+      return options.saveFavorite ? options.saveFavorite(id) : { is_favorite: true };
+    },
+    removeFavorite: async (_token, id) => {
+      calls.push(['remove-favorite', id]);
+      return options.removeFavorite ? options.removeFavorite(id) : undefined;
+    },
+  };
   function load(filename) {
     if (modules.has(filename)) return modules.get(filename).exports;
     const mod = new Module(filename); modules.set(filename, mod);
@@ -95,6 +109,7 @@ function harness(options = {}) {
       if (id === 'react-native-svg') return { __esModule: true, default: () => null, Path: () => null };
       if (id.endsWith('/context/AuthContext')) return { useAuth: () => ({ accessToken: 'token' }) };
       if (id.endsWith('/services/customerService')) return service;
+      if (id.endsWith('/services/favoriteService')) return favoriteService;
       if (id.endsWith('/services/guideService')) {
         const real = load(resolve(root, 'services/guideService.js'));
         return { ...real, ...guideService };
@@ -104,7 +119,7 @@ function harness(options = {}) {
         guideIsOpen: state => ['pending', 'active'].includes(state?.status),
         pollGuide: config => { const poll = { ...config, stopped: false }; polls.push(poll); return () => { poll.stopped = true; }; },
       };
-      if (id.endsWith('/components/layout')) return { ClientBottomNav: ({ active, appearance }) => React.createElement('nav', { 'data-active': active, 'data-appearance': appearance }, 'Inicio Buscar Mapa Compras Perfil') };
+      if (id.endsWith('/components/layout')) return { ClientBottomNav: ({ active, appearance }) => React.createElement('nav', { 'data-active': active, 'data-appearance': appearance }, 'Inicio Buscar Mapa Favoritos Perfil') };
       if (id.endsWith('/components/account')) return { AccountIcon: () => null };
       if (id.endsWith('/ArrowUpRight') || id.endsWith('/ChevronDownIcon')) return { __esModule: true, default: () => null };
       if (id.endsWith('/safeArea')) return { useSafeInsets: () => ({ bottom: 0 }) };
@@ -135,7 +150,7 @@ function harness(options = {}) {
   const screenModule = load(resolve(root, 'screens/customer/CustomerSearchScreen.js'));
   function render() {
     cursor = 0;
-    const tree = screenModule.default({ go: (...args) => routes.push(args), back: () => {}, params: options.params });
+    const tree = screenModule.default({ go: (...args) => routes.push(args), back: () => {}, params: options.params, favoritesOnly: options.favoritesOnly });
     queued.splice(0).forEach(effect => effect());
     return tree;
   }
@@ -160,13 +175,99 @@ function harness(options = {}) {
   };
 }
 
-test('R12 muestra productos reales, ubicación, guía y barra suave sin favoritos ficticios', async t => {
+test('R12/B1 muestra productos reales, ubicación, guía y favoritos funcionales', async t => {
   const h = harness(); t.after(h.cleanup); await h.settle();
   const html = h.html();
   for (const label of ['Café', '$45.00', 'Disponible en repisa', 'Estante central', 'Pasillo norte', 'Guíame', 'Ver ubicación']) assert.ok(html.includes(label), label);
   assert.match(html, /data-active="search" data-appearance="soft"/);
-  assert.doesNotMatch(html, /favoritos|próximamente|\bLED\b|📍|💡/i);
+  assert.match(html, /Agregar a favoritos: Café/);
+  assert.doesNotMatch(html, /próximamente|\bLED\b|📍|💡/i);
   assert.equal(h.action('Página anterior').disabled, true);
+});
+
+test('B1 guardar y quitar esperan confirmación y bloquean doble pulsación', async t => {
+  const pending = deferred();
+  const h = harness({ saveFavorite: () => pending.promise });
+  t.after(h.cleanup); await h.settle();
+  const action = h.action('Agregar a favoritos: Café');
+  const first = action.onPress(); action.onPress();
+  assert.equal(h.calls.filter(call => call[0] === 'save-favorite').length, 1);
+  assert.equal(h.action('Agregar a favoritos: Café').disabled, true);
+  pending.resolve({ is_favorite: true }); await first; await h.settle();
+  const remove = h.action('Quitar de favoritos: Café');
+  assert.equal(remove.accessibilityState.selected, true);
+  await remove.onPress(); await h.settle();
+  assert.equal(h.calls.filter(call => call[0] === 'remove-favorite').length, 1);
+  assert.equal(h.action('Agregar a favoritos: Café').accessibilityState.selected, false);
+});
+
+test('B1 fallo de guardado no inventa éxito ni expone errores internos', async t => {
+  const h = harness({ saveFavorite: () => { throw new Error('HTTP 500 secreto'); } });
+  t.after(h.cleanup); await h.settle();
+  await h.action('Agregar a favoritos: Café').onPress(); await h.settle();
+  assert.match(h.html(), /No pudimos confirmar el cambio en favoritos/);
+  assert.doesNotMatch(h.html(), /HTTP 500|secreto/);
+  assert.equal(h.action('Agregar a favoritos: Café').disabled, false);
+});
+
+test('B1 Favoritos usa su endpoint y mantiene ubicación y guía compartidas', async t => {
+  const h = harness({ favoritesOnly: true, params: { branchId: 'b-2' } });
+  t.after(h.cleanup); await h.settle();
+  assert.match(h.html(), /Tus productos guardados/);
+  assert.match(h.html(), /data-active="favorites"/);
+  assert.equal(h.calls.filter(call => call[0] === 'products').length, 0);
+  assert.equal(h.calls.filter(call => call[0] === 'favorites').at(-1)[1], 'b-2');
+  h.action('Ver ubicación de Café').onPress();
+  assert.equal(h.routes.at(-1)[1].branchId, 'b-2');
+  await h.action('Guíame a Café').onPress(); await h.settle();
+  assert.match(h.html(), /Destino real/);
+});
+
+test('B1 quitar el último favorito vuelve al vacío real con acceso a Buscar', async t => {
+  let saved = true;
+  const h = harness({
+    favoritesOnly: true,
+    favorites: () => ({ items: saved ? [product({ is_favorite: true })] : [], total_pages: 1 }),
+    removeFavorite: () => { saved = false; },
+  });
+  t.after(h.cleanup); await h.settle();
+  await h.action('Quitar de favoritos: Café').onPress(); await h.settle();
+  assert.match(h.html(), /Aún no tienes favoritos/);
+  h.action('Buscar productos').onPress();
+  assert.deepEqual(h.routes.at(-1), ['search', { branchId: 'b-1' }]);
+});
+
+test('B1 quitar el último producto de una página corrige la paginación', async t => {
+  let saved = true;
+  const h = harness({
+    favoritesOnly: true, params: { page: 2 },
+    favorites: () => ({ items: saved ? [product({ is_favorite: true })] : [], total_pages: saved ? 2 : 1 }),
+    removeFavorite: () => { saved = false; },
+  });
+  t.after(h.cleanup); await h.settle();
+  await h.action('Quitar de favoritos: Café').onPress(); await h.settle();
+  assert.equal(h.calls.filter(call => call[0] === 'favorites').at(-1)[2].page, 1);
+});
+
+test('B1 error de Favoritos se distingue de una lista vacía y permite reintento', async t => {
+  let fails = true;
+  const h = harness({ favoritesOnly: true, favorites: () => {
+    if (fails) throw new Error('interno');
+    return { items: [], total_pages: 1 };
+  } });
+  t.after(h.cleanup); await h.settle();
+  assert.doesNotMatch(h.html(), /Aún no tienes favoritos/);
+  fails = false; h.action('Reintentar').onPress(); await h.settle();
+  assert.match(h.html(), /Aún no tienes favoritos/);
+});
+
+test('B1 una respuesta de guardado después de desmontar no cambia la pantalla', async t => {
+  const pending = deferred();
+  const h = harness({ saveFavorite: () => pending.promise });
+  await h.settle();
+  const first = h.action('Agregar a favoritos: Café').onPress();
+  h.cleanup(); pending.resolve({ is_favorite: true }); await first;
+  assert.equal(h.action('Agregar a favoritos: Café').accessibilityState.selected, false);
 });
 
 test('precio ausente no se convierte en cero; falta de lectura no significa agotado', async t => {
@@ -317,6 +418,8 @@ test('Volver desde mapa restaura realmente sucursal, búsqueda, categoría y pá
         return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
       },
     };
+    if (id.endsWith('/context/AuthContext')) return { useAuth: () => ({ accessToken: 'token' }) };
+    if (id.endsWith('/context/CustomerInboxContext')) return { CustomerInboxProvider: ({ children }) => children };
     if (id.startsWith('.')) return { __esModule: true, default: () => null };
     return require(id);
   };
@@ -324,7 +427,7 @@ test('Volver desde mapa restaura realmente sucursal, búsqueda, categoría y pá
     filename, babelrc: false, configFile: false,
     plugins: [[expoRequire.resolve('@babel/plugin-transform-react-jsx'), { runtime: 'automatic' }], expoRequire.resolve('@babel/plugin-transform-modules-commonjs')],
   }).code, filename);
-  const render = () => { cursor = 0; return mod.exports.CustomerNavigator(); };
+  const render = () => { cursor = 0; return mod.exports.CustomerNavigator().props.children; };
   render().props.go('search', { branchId: 'b-2' });
   const snapshot = { branchId: 'b-2', query: 'arroz', category: 'Despensa', page: 3, shelfId: null };
   render().props.go('map', { branchId: 'b-2', shelfId: 's-1' }, snapshot);
@@ -334,6 +437,38 @@ test('Volver desde mapa restaura realmente sucursal, búsqueda, categoría y pá
   assert.deepEqual(render().props.params, snapshot);
   render().props.back();
   assert.equal(render().key, 'home');
+  render().props.go('notifications', { page: 2 });
+  render().props.go('search', { branchId: 'b-2', productId: 'product-from-notice' }, { page: 2 });
+  assert.deepEqual(render().props.params, { branchId: 'b-2', productId: 'product-from-notice' });
+  render().props.back();
+  assert.equal(render().key, 'notifications');
+  assert.deepEqual(render().props.params, { page: 2 });
+});
+
+test('B3 aviso abre el producto exacto de su sucursal y permite salir del filtro', async t => {
+  const h = harness({ params: { branchId: 'b-2', productId: 'p-1' } });
+  t.after(h.cleanup); await h.settle();
+  assert.equal(h.calls.filter(c => c[0] === 'products').at(-1)[2].productId, 'p-1');
+  assert.match(h.html(), /Producto del aviso/);
+  h.action('Ver todo el catálogo').onPress(); await h.settle();
+  assert.equal(h.calls.filter(c => c[0] === 'products').at(-1)[2].productId, undefined);
+});
+
+test('B3 producto retirado no se sustituye por otro de nombre parecido', async t => {
+  const h = harness({ params: { branchId: 'b-2', productId: 'retirado' },
+    products: () => ({ items: [], total_pages: 1 }) });
+  t.after(h.cleanup); await h.settle();
+  assert.match(h.html(), /Este producto ya no está disponible en el catálogo/);
+  assert.doesNotMatch(h.html(), /Guíame a/);
+});
+
+test('B3 tienda retirada exige decisión explícita antes de buscar en otra', async t => {
+  const h = harness({ params: { branchId: 'retirada', productId: 'p-1' } });
+  t.after(h.cleanup); await h.settle();
+  assert.match(h.html(), /La tienda de este aviso ya no está disponible/);
+  assert.doesNotMatch(h.html(), /Disponible en repisa/);
+  h.action('Buscar en otra tienda').onPress(); await h.settle();
+  assert.doesNotMatch(h.html(), /La tienda de este aviso ya no está disponible/);
 });
 
 test('fallo de sucursales no aparenta tienda vacía y permite recuperar la consulta', async t => {

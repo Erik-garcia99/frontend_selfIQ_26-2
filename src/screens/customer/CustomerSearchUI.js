@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import ArrowUpRight from '../../components/ArrowUpRight';
+import HeartIcon from '../../components/HeartIcon';
 import { AccountIcon } from '../../components/account';
 import { customerSearchStyles as S, customerSearchTokens as C } from '../../theme/customerSearch';
 
@@ -28,11 +29,12 @@ export function SearchAction({ children, label, onPress, secondary = false, disa
   </Pressable>;
 }
 
-export function SearchNotice({ title, children, error = false, onRetry }) {
+export function SearchNotice({ title, children, error = false, onRetry, action }) {
   return <View style={[S.notice, error && S.error]} accessibilityLiveRegion="polite">
     <Text style={S.name}>{title}</Text>
     {children ? <Text style={error ? S.errorText : S.detail}>{children}</Text> : null}
     {onRetry ? <SearchAction secondary onPress={onRetry}>Reintentar</SearchAction> : null}
+    {action}
   </View>;
 }
 
@@ -54,7 +56,7 @@ export function productPrice(value) {
   return Number(value).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 }
 
-export function SearchProductRow({ product: p, separated, onMap, onGuide }) {
+export function SearchProductRow({ product: p, separated, onMap, onGuide, onFavorite, favoriteBusy = false }) {
   const key = Object.hasOwn(AVAILABILITY, p.availability) ? p.availability : 'no_data';
   const [label, ink, backgroundColor] = AVAILABILITY[key];
   const price = productPrice(p.sale_price);
@@ -65,6 +67,13 @@ export function SearchProductRow({ product: p, separated, onMap, onGuide }) {
         {p.category ? <Text style={S.detail}>{p.category}</Text> : null}
       </View>
       <Text style={price ? S.price : S.detail}>{price || 'Precio sin informar'}</Text>
+      {onFavorite ? <Pressable accessibilityRole="button"
+        accessibilityLabel={`${p.is_favorite ? 'Quitar de' : 'Agregar a'} favoritos: ${p.name}`}
+        accessibilityState={{ selected: !!p.is_favorite, disabled: favoriteBusy, busy: favoriteBusy }}
+        disabled={favoriteBusy} onPress={onFavorite}
+        style={({ pressed }) => [S.iconButton, favoriteBusy && S.disabled, pressed && S.pressed]}>
+        <HeartIcon selected={!!p.is_favorite} />
+      </Pressable> : null}
     </View>
     <View style={[S.badge, { backgroundColor }]}>
       <SearchIcon name={key} color={ink} />

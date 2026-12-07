@@ -28,6 +28,7 @@ let mutateAction = async (operation, payload) => {
   return { id: 'p4', name: payload.name };
 };
 let hooks = null;
+const EditorStub = () => React.createElement('div', null, 'Formulario de producto');
 
 const ui = {
   useDevices: () => ({
@@ -45,6 +46,8 @@ function load(name, all = false) {
   mod.require = id => {
     if (id === './DeviceUI') return ui;
     if (id === './ProductsUI') return load('ProductsUI', true);
+    if (id === './ProductEditor') return { __esModule: true, default: EditorStub };
+    if (id === '../../utils/productForm') return load('../../utils/productForm', true);
     if (id === '../../theme/products') return load('../../theme/products', true);
     if (id === '../../theme/shelves') return load('../../theme/shelves', true);
     if (id === './shelves') return load('../../theme/shelves', true);
@@ -298,58 +301,40 @@ test('la paginación muestra siete por página y mueve la página al servidor', 
   assert.equal(labelled('Página siguiente').props.disabled, true);
 });
 
-test('el alta vive en un panel, envía SKU y nombre recortados y confirma solo tras respuesta real', async () => {
+test('el alta abre el editor compartido y actualiza el catálogo solo tras su confirmación', () => {
   reset();
   const h = harness();
-  assert.equal(h.find(node => node.props.children === 'Guardar producto'), undefined);
+  assert.equal(h.find(node => node.type === EditorStub), undefined);
   h.button('Nuevo producto').props.onPress();
-  assert.ok(renderToStaticMarkup(h.render()).includes('Guardar producto'));
-  assert.equal(h.button('Guardar producto').props.disabled, true);
-
-  h.field('SKU').props.onChangeText('  SKU-9  ');
-  h.field('Nombre del producto').props.onChangeText('  Pan integral  ');
-  assert.equal(h.button('Guardar producto').props.disabled, false);
-  h.button('Guardar producto').props.onPress();
-  await settle();
-
-  assert.deepEqual(created, [['createProduct', { sku: 'SKU-9', name: 'Pan integral' }]]);
+  const editor = h.find(node => node.type === EditorStub);
+  assert.ok(editor);
+  assert.equal(editor.props.productId, null);
+  assert.equal(catalogReloads, 0);
+  editor.props.onSaved({ id: 'p4', name: 'Pan integral' });
   assert.equal(catalogReloads, 1);
   assert.equal(catalogCalls.at(-1).category, '', 'Tras crear se limpia el filtro para ver el producto');
   const markup = renderToStaticMarkup(h.render());
   assert.ok(markup.includes('Pan integral') && markup.includes('creado.'));
-  assert.equal(markup.includes('Guardar producto'), false);
+  assert.equal(markup.includes('Formulario de producto'), false);
 });
 
-test('un fallo conserva lo escrito, permite reintentar y cancelar limpia el borrador', async () => {
+test('editar conserva búsqueda y página; cancelar no guarda ni recarga el catálogo', () => {
   reset();
-  mutateAction = async () => { throw new Error('sin conexión con el servidor'); };
-  const h = harness();
-  h.button('Nuevo producto').props.onPress();
-  h.field('SKU').props.onChangeText('SKU-7');
-  h.field('Nombre del producto').props.onChangeText('Aceite');
-  h.button('Guardar producto').props.onPress();
-  await settle();
-
-  let markup = renderToStaticMarkup(h.render());
-  assert.ok(markup.includes('No se pudo guardar'));
-  assert.ok(markup.includes('sin conexión con el servidor'));
-  assert.equal(h.field('SKU').props.value, 'SKU-7');
-  assert.equal(h.field('Nombre del producto').props.value, 'Aceite');
+  const h = harness({ branchId: 'shop-a', search: 'leche', page: 2 });
+  h.labelled('Editar Leche entera').props.onPress();
+  let editor = h.find(node => node.type === EditorStub);
+  assert.equal(editor.props.productId, 'p1');
+  editor.props.onCancel();
   assert.equal(catalogReloads, 0);
-
-  mutateAction = async (operation, payload) => { created.push([operation, payload]); return { id: 'p5', name: payload.name }; };
-  h.button('Guardar producto').props.onPress();
-  await settle();
-  assert.deepEqual(created, [['createProduct', { sku: 'SKU-7', name: 'Aceite' }]]);
-  const savedMarkup = renderToStaticMarkup(h.render());
-  assert.ok(savedMarkup.includes('Aceite') && savedMarkup.includes('creado.'));
-
+  h.labelled('Editar Leche entera').props.onPress();
+  editor = h.find(node => node.type === EditorStub);
+  editor.props.onSaved({ id: 'p1', name: 'Leche entera' });
+  h.render();
+  assert.equal(catalogCalls.at(-1).q, 'leche');
+  assert.equal(catalogCalls.at(-1).page, 2);
+  assert.equal(catalogReloads, 1);
   h.button('Nuevo producto').props.onPress();
-  h.field('SKU').props.onChangeText('SKU-8');
-  h.button('Cancelar').props.onPress();
-  assert.equal(h.find(node => node.props.children === 'Guardar producto'), undefined);
-  h.button('Nuevo producto').props.onPress();
-  assert.equal(h.field('SKU').props.value, '');
+  assert.equal(h.find(node => node.type === EditorStub).props.productId, null);
 });
 
 test('los permisos y el retorno se conservan: sin administración no hay alta ni guía', () => {

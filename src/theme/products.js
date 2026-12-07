@@ -65,6 +65,7 @@ export const productsStyles = StyleSheet.create({
   linkText: { flex: 1, color: T.text, fontSize: 16, fontWeight: '500' },
   field: { gap: 8 },
   fieldLabel: { color: T.text, fontSize: 14, fontWeight: '500' },
+  fieldError: { color: T.errorInk, fontSize: 14, lineHeight: 20 },
   input: {
     minHeight: 52, borderRadius: 16, backgroundColor: T.surface,
     borderWidth: 1, borderColor: T.border, paddingHorizontal: 16,

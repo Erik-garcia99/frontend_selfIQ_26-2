@@ -145,10 +145,10 @@ const fillPassword = h => {
 test('R13 Mi cuenta comparte identidad y opciones, sin administración ni preferencias operativas ficticias', () => {
   const h = harness();
   const html = h.html();
-  for (const text of ['Mi cuenta', 'Ana Pérez', 'ana@example.test', 'Cliente', 'Datos personales', 'Seguridad y contraseña', 'Privacidad', 'Cerrar sesión']) assert.ok(html.includes(text), text);
+  for (const text of ['Mi cuenta', 'Ana Pérez', 'ana@example.test', 'Cliente', 'Datos personales', 'Seguridad y contraseña', 'Preferencias de avisos', 'Privacidad', 'Cerrar sesión']) assert.ok(html.includes(text), text);
   assert.match(html, /data-role="client" data-active="profile"/);
   assert.doesNotMatch(html, /Notificaciones|Equipos sin conexión|Tokens|Personal y permisos|customer-1|próximamente/);
-  for (const [label, route] of [['Datos personales', 'profile-details'], ['Seguridad y contraseña', 'profile-security'], ['Privacidad', 'profile-privacy']]) {
+  for (const [label, route] of [['Datos personales', 'profile-details'], ['Seguridad y contraseña', 'profile-security'], ['Preferencias de avisos', 'profile-notifications'], ['Privacidad', 'profile-privacy']]) {
     h.action(label).onPress(); assert.equal(h.routes.at(-1), route);
   }
 });
@@ -349,6 +349,8 @@ test('navegador abre las tres vistas de Cuenta, vuelve al origen y no admite rut
       },
     };
     if (id.endsWith('/CustomerProfileScreen')) return account;
+    if (id.endsWith('/context/AuthContext')) return { useAuth: () => ({ accessToken: 'token' }) };
+    if (id.endsWith('/context/CustomerInboxContext')) return { CustomerInboxProvider: ({ children }) => children };
     if (id.startsWith('.')) return { __esModule: true, default: () => null };
     return require(id);
   };
@@ -356,7 +358,7 @@ test('navegador abre las tres vistas de Cuenta, vuelve al origen y no admite rut
     filename, babelrc: false, configFile: false,
     plugins: [[expoRequire.resolve('@babel/plugin-transform-react-jsx'), { runtime: 'automatic' }], expoRequire.resolve('@babel/plugin-transform-modules-commonjs')],
   }).code, filename);
-  const render = () => { cursor = 0; return mod.exports.CustomerNavigator(); };
+  const render = () => { cursor = 0; return mod.exports.CustomerNavigator().props.children; };
   render().props.go('profile');
   for (const [route, Component] of [
     ['profile-details', account.CustomerDetailsScreen],

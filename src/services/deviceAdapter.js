@@ -414,13 +414,15 @@ export const deviceAdapter = {
       { method: 'DELETE', accessToken });
   },
 
-  async createProduct({ branchId, sku, name, accessToken }) {
+  async createProduct({ branchId, sku, name, salePrice, supplierIds = [], accessToken }) {
     const result = await apiRequest(`${branchPath(branchId)}/products`, {
       method: 'POST',
       accessToken,
-      body: { sku, name },
+      body: { sku, name, sale_price: salePrice, supplier_ids: supplierIds },
     });
-    return confirmed(normalizeProduct(result), 'El producto no fue confirmado.');
+    return confirmed(normalizeProduct(result), 'El producto no fue confirmado.',
+      () => result.sale_price != null && Number.isFinite(Number(result.sale_price))
+        && Number(result.sale_price) === Number(salePrice) && !!result.updated_at);
   },
 
   async getGatewayStatus({ gatewayId, accessToken }) {
