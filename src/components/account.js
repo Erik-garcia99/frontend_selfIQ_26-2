@@ -21,6 +21,7 @@ const ICONS = {
   light: ['M9 18h6', 'M10 21h4', 'M8 14a6 6 0 1 1 8 0c-1 1-1 2-1 3H9c0-1 0-2-1-3'],
   levels: ['M4 20V10', 'M12 20V4', 'M20 20v-7'],
   products: ['M3 7l9-4 9 4v10l-9 4-9-4z', 'M3 7l9 4 9-4', 'M12 11v10'],
+  promotions: ['M20 12l-8 8-8-8V4h8z', 'M7.5 7.5h.01'],
   equipment: ['M4 4h16v13H4z', 'M9 21h6', 'M12 17v4'],
   history: ['M3 11a9 9 0 1 1 2 7', 'M3 4v7h7', 'M12 7v5l3 2'],
 };

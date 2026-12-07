@@ -52,6 +52,7 @@ import TestLight from '../screens/devices/TestLightScreen';
 import LightUpdated from '../screens/devices/LightUpdatedScreen';
 import LightAdded from '../screens/devices/LightAddedScreen';
 import Products from '../screens/devices/ProductsScreen';
+import Promotions from '../screens/promotions/PromotionsScreen';
 import Shelves from '../screens/devices/ShelvesScreen';
 import ShelfStates from '../screens/shelf/ShelfStatesScreen';
 import Thresholds from '../screens/shelf/ThresholdsScreen';
@@ -89,7 +90,7 @@ const privateScreens = { home: Home, branch: Branch, 'branch-edit': EditBranch, 
   'confirm-error': ConfirmError, 'aforo-detail': AforoDetail, 'edit-aforo': EditAforo, 'aforo-updated': AforoUpdated,
   'edit-device': EditDevice, 'device-updated': DeviceUpdated, 'delete-device': DeleteDevice,
   'edit-light': EditLight, 'add-light': AddLight, 'test-light': TestLight,
-  'light-updated': LightUpdated, 'light-added': LightAdded, products: Products, shelves: Shelves,
+  'light-updated': LightUpdated, 'light-added': LightAdded, products: Products, promotions: Promotions, shelves: Shelves,
   'shelf-states': ShelfStates, thresholds: Thresholds,
   'test-product-light': TestProductLight, 'shelf-zones': ShelfZones,
   calibration: Calibration, 'device-diagnostics': Diagnostics };

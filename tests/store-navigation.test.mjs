@@ -74,7 +74,7 @@ function visit(tree, callback) {
 }
 
 const common = ['shelves', 'map-published', 'test-product-light'];
-const manager = [...common, 'shelf-states', 'products', 'devices', 'map-draft', 'branch-edit', 'people', 'tokens', 'logs'];
+const manager = [...common, 'shelf-states', 'products', 'promotions', 'devices', 'map-draft', 'branch-edit', 'people', 'tokens', 'logs'];
 const expected = {
   owner: [...manager, 'approve', 'branch'], sudo: [...manager, 'approve', 'branch'],
   manager, gerencia: manager,
@@ -106,7 +106,7 @@ test('Tienda conserva el contexto de vuelta de la guía luminosa', () => {
 test('la tienda muestra grupos claros sin textos técnicos ni estados inventados', () => {
   const html = harness().html();
   for (const label of ['Tienda', 'En el día a día', 'Organizar la tienda', 'Administración',
-    'Productos', 'Equipos', 'Editar mapa', 'Información de la tienda', 'Personas',
+    'Productos', 'Promociones', 'Equipos', 'Editar mapa', 'Información de la tienda', 'Personas',
     'Aprobar cuentas', 'Claves de registro', 'Historial de cambios', 'Agregar tienda']) {
     assert.ok(html.includes(label), label);
   }

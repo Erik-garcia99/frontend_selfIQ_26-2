@@ -20,7 +20,7 @@ export function StoreTile({ title, icon, onPress, soft = false }) {
 export function StoreView({ go, user, onGuide }) {
   const insets = useSafeInsets();
   const access = visiblePanelSections(user);
-  const hasOrganization = access.operations || access.mapDraft;
+  const hasOrganization = access.operations || access.mapDraft || access.promotions;
   const hasAdministration = access.editBranch || access.people || access.approve || access.tokens || access.logs || access.branch;
   return <View style={S.page}>
     <ScrollView style={S.scroll} contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
@@ -39,7 +39,8 @@ export function StoreView({ go, user, onGuide }) {
       </View>
       {hasOrganization ? <AccountSection title="Organizar la tienda">
         {access.operations ? <AccountRow label="Productos" icon="products" onPress={() => go('products')} /> : null}
-        {access.operations ? <AccountRow label="Equipos" icon="equipment" onPress={() => go('devices')} last={!access.mapDraft} /> : null}
+        {access.promotions ? <AccountRow label="Promociones" icon="promotions" onPress={() => go('promotions')} /> : null}
+        {access.operations ? <AccountRow label="Equipos" icon="equipment" onPress={() => go('devices')} last={!access.mapDraft && !access.promotions} /> : null}
         {access.mapDraft ? <AccountRow label="Editar mapa" icon="map" onPress={() => go('map-draft')} last /> : null}
       </AccountSection> : null}
       {hasAdministration ? <AccountSection title="Administración">

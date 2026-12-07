@@ -6,6 +6,8 @@ export const canManage = (user) => isSuperuser(user) || ['owner', 'manager', 'rh
 export const canEditMap = (user) => isSuperuser(user) || ['owner', 'manager', 'gerencia'].includes(user?.role?.toLowerCase());
 export const canEditBranch = (user) => isSuperuser(user) || ['owner', 'manager', 'gerencia'].includes(user?.role?.toLowerCase());
 export const canApprove = (user) => isSuperuser(user) || ['owner', 'rh'].includes(user?.role?.toLowerCase());
+// Mismo conjunto que valida el backend de promociones: RRHH no publica.
+export const canManagePromotions = (user) => isSuperuser(user) || ['owner', 'manager', 'gerencia'].includes(user?.role?.toLowerCase());
 export const canCreateBranch = (user) => isSuperuser(user) || user?.role?.toLowerCase() === 'owner';
 export const canManageCustomerOrgCode = (user) => isSuperuser(user) || ['owner', 'manager', 'gerencia'].includes(user?.role?.toLowerCase());
 export const roleLabel = (user) => isSuperuser(user) ? 'Superusuario'
