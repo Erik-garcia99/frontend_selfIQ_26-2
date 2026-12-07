@@ -1,4 +1,4 @@
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import { AccountIcon } from '../../components/account';
 import ArrowUpRight from '../../components/ArrowUpRight';
@@ -59,9 +59,9 @@ export function CameraLoad({ state, children }) {
 export function CameraSheet({ title, children, onClose, busy = false }) {
   const insets = useSafeInsets();
   return <Modal transparent animationType="slide" onRequestClose={() => { if (!busy) onClose(); }}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={C.sheetBackdrop}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={C.sheetBackdrop}>
       <View style={[C.sheetPanel, { paddingBottom: 16 + insets.bottom }]} accessibilityViewIsModal>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={C.section}>
+        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none" contentContainerStyle={C.section}>
           <CameraHeading>{title}</CameraHeading>
           {children}
           <CameraAction variant="light" disabled={busy} onPress={onClose}>Cerrar</CameraAction>

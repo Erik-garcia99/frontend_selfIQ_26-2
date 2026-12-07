@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { BottomNav } from './layout';
 import ArrowUpRight from './ArrowUpRight';
@@ -33,22 +33,25 @@ export function AccountIcon({ name, danger = false }) {
   </Svg>;
 }
 
-export function AccountPage({ title, children, go, back = false, busy = false }) {
+export function AccountPage({
+  title, children, go, back = false, busy = false,
+  nav: Nav = BottomNav, active = 'settings', backRoute = 'settings', onBack,
+}) {
   const insets = useSafeInsets();
-  return <KeyboardAvoidingView style={S.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <View style={S.page}>
     <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled"
       contentContainerStyle={[S.content, { paddingBottom: S.content.paddingBottom + insets.bottom }]}>
       <View style={S.header}>
         {back ? <Pressable accessibilityRole="button" accessibilityLabel="Volver a Mi cuenta"
-          disabled={busy} onPress={() => go('settings')} style={({ pressed }) => [S.back, busy && S.disabled, pressed && S.pressed]}>
+          disabled={busy} onPress={onBack || (() => go(backRoute))} style={({ pressed }) => [S.back, busy && S.disabled, pressed && S.pressed]}>
           <AccountIcon name="back" /><Text style={S.backText}>Mi cuenta</Text>
         </Pressable> : null}
         <Text accessibilityRole="header" style={S.title}>{title}</Text>
       </View>
       {children}
     </ScrollView>
-    <BottomNav active="settings" go={go} appearance="soft" disabled={busy} />
-  </KeyboardAvoidingView>;
+    <Nav active={active} go={go} appearance="soft" disabled={busy} />
+  </View>;
 }
 
 export function AccountIdentity({ user }) {

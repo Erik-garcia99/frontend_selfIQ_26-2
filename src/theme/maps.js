@@ -1,0 +1,31 @@
+import { StyleSheet } from 'react-native';
+import { accountTokens as T } from './account';
+
+export const mapStyles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: T.background },
+  scroll: { flex: 1 },
+  content: { padding: 16, paddingBottom: 24, gap: 24 },
+  header: { gap: 8 },
+  back: { minHeight: 48, alignSelf: 'flex-start', justifyContent: 'center', paddingRight: 16 },
+  backText: { color: T.primary, fontSize: 16, fontWeight: '500' },
+  title: { color: T.text, fontSize: 32, lineHeight: 38, fontWeight: '600', letterSpacing: -1 },
+  subtitle: { color: T.secondary, fontSize: 14, lineHeight: 20 },
+  section: { gap: 16 },
+  sectionTitle: { color: T.text, fontSize: 18, fontWeight: '600' },
+  detail: { color: T.secondary, fontSize: 14, lineHeight: 21 },
+  selection: { backgroundColor: T.soft, padding: 16, borderRadius: 20, gap: 8 },
+  viewport: { backgroundColor: T.background, borderColor: T.border },
+  navigation: { gap: 8, padding: 8, backgroundColor: T.soft, borderRadius: 16 },
+  selected: { backgroundColor: T.selected, borderColor: T.primary },
+  target: { minHeight: 48, minWidth: 48 },
+  figureTarget: { position: 'absolute', width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  figureAction: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: T.surface, borderWidth: 1, borderColor: T.primary },
+  figureRemove: { backgroundColor: T.dangerSoft, borderColor: T.danger },
+  disclosure: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.border },
+  disclosureButton: { minHeight: 56, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 16 },
+  disclosureLabel: { flex: 1, color: T.text, fontSize: 16, lineHeight: 22, fontWeight: '500' },
+  disclosureBody: { gap: 16, paddingBottom: 16 },
+  pressed: { opacity: 0.65 },
+  disabled: { opacity: 0.5 },
+});

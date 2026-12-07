@@ -16,6 +16,7 @@ const { transformSync } = expoRequire('@babel/core');
 const wrap = ({ children }) => React.createElement('div', null, children);
 const Scene = () => React.createElement('div', null, 'Dibujo del plano');
 const Palette = () => null;
+const FigureActions = () => null;
 
 function load(path, replacements) {
   const filename = fileURLToPath(new URL(path, import.meta.url));
@@ -81,6 +82,10 @@ function harness(document = { width: 100, height: 100, elements: [] }, options =
     },
     './MapScene': { __esModule: true, default: Scene },
     './MapPalette': { __esModule: true, default: Palette },
+    './MapUI': { MapDisclosure: wrap },
+    './MapFigureActions': { __esModule: true, default: FigureActions },
+    'react-native-svg': { __esModule: true, default: () => null, Path: () => null },
+    '../../theme/maps': { mapStyles: {} },
     '../../theme/colors': { colors: {} },
     '../../utils/mapViewport': model,
     '../../utils/mapEditor': editor,
@@ -111,6 +116,97 @@ function harness(document = { width: 100, height: 100, elements: [] }, options =
 
 const control = (tree, label) => find(tree, node => node.props?.label === label);
 const event = points => ({ nativeEvent: { touches: points.map(([locationX, locationY]) => ({ locationX, locationY })) } });
+
+test('R15 visor mapa primero conserva zoom y selección directa, sin lista de figuras ni instrucciones antes del plano', () => {
+  const document = { width: 100, height: 100, elements: [
+    { id: 'shelf', label: 'Entrada', kind: 'rectangle', x: 40, y: 40, width: 20, height: 20, rotation: 0 },
+  ] };
+  const screen = harness(document, { mapFirst: true, onMoveElement() {}, onAddElement() {} });
+  const tree = screen.layout();
+  assert.equal(React.Children.toArray(tree.props.children)[0].props.collapsable, false);
+  assert.equal(typeof screen.palette().onAdd, 'function');
+  assert.match(renderToStaticMarkup(tree), /Dibujo del plano/);
+  assert.doesNotMatch(renderToStaticMarkup(tree), /Figuras del borrador|Vista previa del mapa/);
+  control(tree, 'Acercar mapa').onPress();
+  assert.equal(screen.camera().zoom, 1.5);
+  assert.equal(control(screen.render(), 'Elegir figura desde una lista'), null);
+  screen.controls().onPanResponderGrant(event([[160, 160]]));
+  screen.controls().onPanResponderRelease();
+  assert.equal(find(screen.render(), node => node.type === Scene).selectedId, 'shelf');
+  assert.deepEqual(document.elements[0].x, 40);
+  screen.unmount();
+});
+
+test('R15 consulta no duplica una lista de figuras además de la lista de estantes', () => {
+  const screen = harness({ width: 100, height: 100, elements: [
+    { id: 'shelf', label: 'Entrada', kind: 'rectangle', x: 40, y: 40, width: 20, height: 20, rotation: 0 },
+  ] }, { mapFirst: true, compact: true });
+  screen.layout();
+  assert.equal(control(screen.render(), 'Elegir figura desde una lista'), null);
+  screen.unmount();
+});
+
+test('navegación permanece pegada al plano antes del nombre y mueve solo la cámara en las cuatro direcciones', () => {
+  const doc = { width: 100, height: 100, elements: [
+    { id: 'figure', label: 'Figura', kind: 'rectangle', x: 40, y: 40, width: 20, height: 20, rotation: 0 },
+  ] };
+  const snapshot = structuredClone(doc);
+  const screen = harness(doc, { mapFirst: true, mode: 'move',
+    selectionTools: React.createElement('span', null, 'Nombre editable'), onMoveElement() {} });
+  const tree = screen.layout();
+  const children = React.Children.toArray(tree.props.children);
+  assert.equal(children[0].props.collapsable, false);
+  assert.ok(find(children[1], node => node.props?.label === 'Mover vista hacia arriba'));
+  const html = renderToStaticMarkup(tree);
+  assert.ok(html.indexOf('Ajustar a pantalla') < html.indexOf('Nombre editable'));
+  assert.doesNotMatch(html, /Ayuda y controles|Elegir figura desde una lista|Figuras del borrador/);
+  for (const direction of ['arriba', 'abajo', 'izquierda', 'derecha']) {
+    assert.equal(control(tree, `Mover vista hacia ${direction}`).disabled, true);
+  }
+  control(tree, 'Acercar mapa').onPress();
+  const initialCamera = screen.camera();
+  control(screen.render(), 'Mover vista hacia derecha').onPress();
+  assert.ok(screen.camera().x < initialCamera.x);
+  control(screen.render(), 'Mover vista hacia izquierda').onPress();
+  assert.deepEqual(screen.camera(), initialCamera);
+  control(screen.render(), 'Mover vista hacia abajo').onPress();
+  assert.ok(screen.camera().y < initialCamera.y);
+  control(screen.render(), 'Mover vista hacia arriba').onPress();
+  assert.deepEqual(screen.camera(), initialCamera);
+  control(screen.render(), 'Ajustar mapa a pantalla').onPress();
+  assert.deepEqual(screen.camera(), { zoom: 1, x: 0, y: 0 });
+  assert.deepEqual(doc, snapshot);
+  screen.unmount();
+});
+
+test('acciones en las esquinas usan selección actual y desaparecen en consulta, asociación o guardado', () => {
+  const doc = { width: 100, height: 100, elements: [
+    { id: 'figure', label: 'Figura', kind: 'rectangle', x: 40, y: 40, width: 20, height: 20, rotation: 0 },
+  ] };
+  const removed = [], copied = [], resized = [];
+  const screen = harness(doc, { mapFirst: true, mode: 'move', selectedElementId: 'figure',
+    onRemoveElement: id => removed.push(id), onDuplicateElement: id => copied.push(id),
+    onMoveElement() {}, onResizeElement: (...args) => resized.push(args) });
+  screen.layout();
+  let actions = find(screen.render(), node => node.type === FigureActions);
+  actions.onRemove(actions.elementId); actions.onDuplicate(actions.elementId);
+  assert.deepEqual(removed, ['figure']);
+  assert.deepEqual(copied, ['figure']);
+  assert.equal(find(screen.render(), node => node.type === Scene).cornerActions, true);
+  const handle = model.mapFigureHandles(doc, { width: 320, height: 320 }, screen.camera(), 'figure')
+    .find(handle => handle.action === 'resize');
+  const responder = screen.controls();
+  responder.onPanResponderGrant(event([[handle.x, handle.y]]));
+  responder.onPanResponderMove(event([[handle.x - 8, handle.y + 8]]));
+  responder.onPanResponderRelease();
+  assert.equal(resized[0][2], handle.id);
+  for (const props of [{ mode: 'review' }, { mode: 'pan' }, { mode: 'move', disabled: true }]) {
+    Object.assign(screen.props, props); screen.render();
+    actions = find(screen.render(), node => node.type === FigureActions);
+    assert.equal(actions, null);
+  }
+  screen.unmount();
+});
 
 test('visor vacío muestra el área, controles accesibles y no inventa muebles', () => {
   const screen = harness();
@@ -367,6 +463,10 @@ test('SVG dibuja los cuatro controles por encima de las figuras solo en edición
   assert.equal((readonly.match(/<ellipse/g) || []).length, 0);
   assert.equal((edit.match(/rx="11"/g) || []).length, 4);
   assert.ok(edit.lastIndexOf('<ellipse') > edit.lastIndexOf('<rect'));
+  const simple = renderToStaticMarkup(React.createElement(symbols.default, {
+    ...props, resizeHandles: true, cornerActions: true,
+  }));
+  assert.equal((simple.match(/rx="11"/g) || []).length, 2);
 });
 
 test('soltar desde paleta convierte coordenadas con zoom y rechaza fuera, revisión y respuestas tardías', () => {
@@ -470,6 +570,7 @@ function paletteHarness() {
     'react-native': { View: wrap, Text: wrap, Pressable: wrap, StyleSheet: { create: value => value },
       PanResponder: { create: callbacks => { responder = callbacks; return { panHandlers: {} }; } } },
     '../../theme/colors': { colors: {} },
+    '../../theme/account': { accountTokens: {} },
     '../../utils/mapEditor': editor,
   }).default;
   const props = { disabled: false, onAdd: type => added.push(type),

@@ -13,19 +13,20 @@ import {
 } from './ProductsUI';
 import { productsStyles as P } from '../../theme/products';
 
-export default function ProductsScreen({ go }) {
+export default function ProductsScreen({ go, params }) {
   const { branchId } = useDevices();
   const { accessToken } = useAuth();
-  return <ProductsWorkspace key={`${branchId}:${accessToken}`} go={go} />;
+  return <ProductsWorkspace key={`${branchId}:${accessToken}`} go={go} params={params} />;
 }
 
-export function ProductsWorkspace({ go }) {
+export function ProductsWorkspace({ go, params }) {
   const d = useDevices();
   const { branchId } = d;
   const { user, accessToken } = useAuth();
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [page, setPage] = useState(1);
+  const initial = params?.branchId === branchId ? params : null;
+  const [search, setSearch] = useState(typeof initial?.search === 'string' ? initial.search : '');
+  const [category, setCategory] = useState(typeof initial?.category === 'string' ? initial.category : '');
+  const [page, setPage] = useState(Number.isInteger(initial?.page) && initial.page > 0 ? initial.page : 1);
   const [showCategories, setShowCategories] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [sku, setSku] = useState('');
@@ -112,7 +113,12 @@ export function ProductsWorkspace({ go }) {
               {filtering ? 'Prueba con otro nombre o categoría.' : 'Cuando agregues productos, aparecerán aquí.'}
             </ProductNotice>
             : <>
-              {catalog.items.map((product, index) => <ProductRow key={product.id} product={product} separated={index > 0} />)}
+              {catalog.items.map((product, index) => <ProductRow key={product.id} product={product} separated={index > 0}
+                disabled={busy} onViewLocation={() => {
+                  if (busy || !branchId || !product.shelfId) return;
+                  go('map-published', { branchId, shelfId: product.shelfId, back: 'products',
+                    returnParams: { branchId, search, category, page } });
+                }} />)}
               <View style={P.pad}>
                 <ProductsPager page={page} totalPages={catalog.totalPages}
                   onPrevious={() => setPage(value => Math.max(1, value - 1))}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import BranchSwitcher from '../../components/BranchSwitcher';
 import { AccountIcon } from '../../components/account';
@@ -101,7 +101,7 @@ export function LiveAlertsView({ go, branchId, filters, result, error, busy,
   const insets = useSafeInsets();
   const items = prioritizeAlerts(result?.items);
   const filtered = ['alert_type', 'severity', 'since', 'until', 'node_id', 'product_id'].some(key => filters[key]);
-  return <KeyboardAvoidingView style={S.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <View style={S.page}>
     <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled"
       contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
       <View style={S.header}>
@@ -166,7 +166,7 @@ export function LiveAlertsView({ go, branchId, filters, result, error, busy,
       </>}
     </ScrollView>
     <BottomNav go={go} active="alerts" appearance="soft" />
-  </KeyboardAvoidingView>;
+  </View>;
 }
 
 export function LiveAlertCard({ alert, busy, onAcknowledge }) {

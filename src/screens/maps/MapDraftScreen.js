@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Text, View } from 'react-native';
-import { Screen, Head, Info, FieldCard, Primary } from '../../components/layout';
+import { Info, FieldCard, Primary } from '../../components/layout';
+import { MapPage as Screen, MapHeader as Head, MapDisclosure } from '../../components/maps/MapUI';
+import { mapStyles as S } from '../../theme/maps';
 import { useAuth } from '../../context/AuthContext';
 import { useDevices } from '../../context/DeviceContext';
 import { mapService } from '../../services/mapService';
@@ -13,12 +15,19 @@ import { associateMapShelf, linksForElements } from '../../utils/mapLinks';
 import { changeEditor, duplicateMapElement, editorDocument, editorHistory, elementForMap,
   MAX_MAP_ELEMENTS, moveMapElement, resizeMapCorner, rotateMapElement, travelEditor } from '../../utils/mapEditor';
 
+function sameMapDocument(a, b) {
+  return a?.width === b?.width && a?.height === b?.height
+    && Array.isArray(a?.elements) && a.elements.length === b?.elements?.length
+    && a.elements.every((element, index) => ['id', 'kind', 'x', 'y', 'width', 'height', 'rotation'].every(
+      key => element[key] === b.elements[index][key]) && (element.label || '') === (b.elements[index].label || ''));
+}
+
 export default function MapDraftScreen({ go }) {
   const { user, accessToken } = useAuth();
   const { branchId, branches } = useDevices();
   const branch = branches.find(item => item.id === branchId);
   if (!canEditMap(user)) return <Screen go={go} active="panel"><Head title="Mapa del local" /><Info>No tienes permiso para editar el mapa.</Info></Screen>;
-  if (!branchId) return <Screen go={go} active="panel"><Head title="Mapa del local" back="Panel" onBack={() => go('panel')} /><Info>Selecciona una sucursal en el Panel para preparar su mapa.</Info></Screen>;
+  if (!branchId) return <Screen go={go} active="panel"><Head title="Mapa del local" back="Tienda" onBack={() => go('panel')} /><Info>Selecciona una sucursal en Tienda para preparar su mapa.</Info></Screen>;
   return <DraftWorkspace key={`${user.id}:${branchId}`} branchId={branchId} branchName={branch?.name}
     accessToken={accessToken} go={go} />;
 }
@@ -35,9 +44,8 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   const [mapGestureActive, setMapGestureActive] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [mode, setMode] = useState('move');
-  const [removeId, setRemoveId] = useState(null);
   const [canvasRevision, setCanvasRevision] = useState(0);
-  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [needsPublish, setNeedsPublish] = useState(false);
   const [pickerTarget, setPickerTarget] = useState(null);
   const saving = useRef(false);
   const mounted = useRef(true);
@@ -69,7 +77,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
       setSaved(result);
       setHistory(editorHistory({ fields: areaFields(result.document), elements: result.document?.elements || [],
         links: result.links || [] }));
-      setError(''); setConflict(false); setSelectedId(null); setRemoveId(null);
+      setError(''); setConflict(false); setSelectedId(null); setNeedsPublish(Boolean(result.document));
     }).catch(failure => { if (active) setError(mapDraftError(failure)); });
     return () => { active = false; };
   }, [branchId, accessToken, attempt, saved]);
@@ -98,11 +106,11 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     const run = () => {
       setSaved(null); setHistory(editorHistory({ fields: null, elements: [], links: [] }));
       setError(''); setMessage(''); setConflict(false);
-      setSelectedId(null); setRemoveId(null); setConfirmPublish(false); setPickerTarget(null);
+      setSelectedId(null); setNeedsPublish(false); setPickerTarget(null);
       setAttempt(value => value + 1);
     };
     if (!dirty) return run();
-    Alert.alert('Recargar borrador', 'Se reemplazarán tus cambios por la última versión guardada.', [
+    Alert.alert('Recargar mapa', 'Se reemplazarán tus cambios por la última copia guardada.', [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Recargar', style: 'destructive', onPress: run },
     ]);
@@ -114,17 +122,47 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     try { document = editorDocument(saved.document, fields, elements); }
     catch (failure) { setError(failure.message); return; }
     saving.current = true; setBusy(true); setError(''); setMessage('');
+    let stored = false;
     try {
       const result = await mapService.saveDraft({ branchId, accessToken, baseVersion: saved.version, document, links: currentLinks });
       if (!mounted.current) return;
+      if (!sameMapDocument(document, result?.document) || !Number.isInteger(result?.version) || result.version < 0)
+        throw new Error('Respuesta de guardado inválida');
+      stored = true;
       setSaved(result);
       // Guardar no borra el historial local ni restaura una figura eliminada.
       setHistory(previous => ({ ...previous, group: null,
         present: { fields: areaFields(result.document), elements: result.document.elements, links: result.links || [] } }));
-      setMessage('Borrador guardado. El mapa publicado no cambió.');
+      setNeedsPublish(true);
+      if (!result.links?.length || result.invalid_element_ids?.length) {
+        setNeedsPublish(false);
+        setMessage(result.invalid_element_ids?.length
+          ? 'Cambios guardados, pero el mapa visible no cambió. Revisa los estantes que ya no están disponibles.'
+          : 'Cambios guardados, pero el mapa visible no cambió. Asocia al menos una figura a un estante para actualizarlo.');
+        return;
+      }
+      const published = await mapService.publish({ branchId, accessToken, baseVersion: result.version,
+        basePublishedVersion: result.published_version ?? saved.published_version ?? 0 });
+      if (!mounted.current) return;
+      if (!Number.isInteger(published?.version) || !sameMapDocument(result.document, published.document))
+        throw new Error('No se pudo confirmar la actualización');
+      // Si la relectura falla, reintentar usa la versión pública ya confirmada.
+      setSaved(previous => ({ ...previous, published_version: published.version }));
+      const visible = await mapService.readPublished({ branchId, accessToken });
+      if (!mounted.current) return;
+      if (visible?.version !== published.version || !sameMapDocument(result.document, visible.document)
+          || JSON.stringify(linksForElements(visible.links, visible.document.elements).map(link => [link.element_id, link.shelf_id]))
+            !== JSON.stringify(linksForElements(result.links, result.document.elements).map(link => [link.element_id, link.shelf_id])))
+        throw new Error('La consulta no confirmó el mapa guardado');
+      setNeedsPublish(false);
+      setMessage('Mapa guardado y actualizado.');
     } catch (failure) {
       if (mounted.current) {
-        setError(mapDraftError(failure));
+        setError(stored
+          ? failure?.status === 409
+            ? 'Tus cambios están guardados, pero el mapa cambió en otra sesión. Recarga el mapa antes de continuar.'
+            : 'Tus cambios están guardados, pero no pudimos confirmar el mapa visible. Pulsa Guardar para reintentar.'
+          : mapDraftError(failure));
         if (failure?.status === 409) setConflict(true);
       }
     } finally {
@@ -139,7 +177,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
       const next = transform(previous.present);
       return changeEditor(previous, { ...next, links: linksForElements(next.links, next.elements) }, group);
     });
-    setMessage(''); setError(''); setRemoveId(null); setConfirmPublish(false);
+    setMessage(''); setError('');
   }
 
   function gestureActive(active) {
@@ -155,7 +193,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
         ? { ...previous, elements: [...previous.elements, element] } : previous);
       setSelectedId(element.id);
       if (!center) setCanvasRevision(value => value + 1);
-      setMode('move'); setMessage(''); setError(''); setRemoveId(null);
+      setMode('move'); setMessage(''); setError('');
     } catch (failure) { setError(failure.message); }
   }
 
@@ -184,14 +222,28 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     catch (failure) { setError(failure.message); }
   }
 
-  function duplicate() {
-    if (saving.current || !preview.document || !selected || !canDraw) return;
+  function duplicate(id = selectedId) {
+    if (saving.current || !preview.document || !canDraw) return;
+    const source = preview.document.elements.find(item => item.id === id);
+    if (!source) return;
     try {
-      const element = duplicateMapElement(preview.document,
-        preview.document.elements.find(item => item.id === selected.id));
-      edit(previous => ({ ...previous, elements: [...previous.elements, element] }));
+      const element = duplicateMapElement(preview.document, source);
+      edit(previous => previous.elements.length < MAX_MAP_ELEMENTS
+        ? { ...previous, elements: [...previous.elements, element] } : previous);
       setSelectedId(element.id); setCanvasRevision(value => value + 1);
     } catch (failure) { setError(failure.message); }
+  }
+
+  function remove(id) {
+    if (saving.current || !canDraw || !elements.some(element => element.id === id)) return;
+    Alert.alert('¿Eliminar esta figura?', 'Solo se quita del mapa. No se elimina el estante ni sus productos.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Eliminar', style: 'destructive', onPress: () => {
+        if (saving.current || !mounted.current) return;
+        edit(previous => ({ ...previous, elements: previous.elements.filter(element => element.id !== id) }));
+        setSelectedId(previous => previous === id ? null : previous);
+      } },
+    ]);
   }
 
   function travel(direction) {
@@ -200,8 +252,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
     setHistory(next);
     if (!next.present.elements.some(element => element.id === selectedId))
       setSelectedId(next.present.elements.at(-1)?.id || null);
-    setRemoveId(null); setMessage(''); setError('');
-    setConfirmPublish(false);
+    setMessage(''); setError('');
   }
 
   function assignShelf(shelfId) {
@@ -214,43 +265,21 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   }
 
   function selectElement(id) {
-    setSelectedId(id); setRemoveId(null);
+    setSelectedId(id);
     if (mode === 'associate') setPickerTarget(id);
   }
 
   function changeMode(next) {
     if (saving.current) return;
-    setMode(next); setRemoveId(null); setConfirmPublish(false); setPickerTarget(null);
+    setMode(next); setPickerTarget(null);
   }
 
-  async function publish() {
-    if (saving.current || !saved?.document || dirty || conflict || !currentLinks.length || mode !== 'associate') return;
-    saving.current = true; setBusy(true); setError(''); setMessage('');
-    try {
-      const result = await mapService.publish({ branchId, accessToken, baseVersion: saved.version,
-        basePublishedVersion: saved.published_version || 0 });
-      if (!mounted.current) return;
-      setSaved(previous => ({ ...previous, published_version: result.version }));
-      setConfirmPublish(false);
-      setMessage(`Mapa publicado (versión ${result.version}). El personal y los clientes ya pueden consultar esta copia.`);
-    } catch (failure) {
-      if (mounted.current) {
-        setError(mapDraftError(failure));
-        if (failure?.status === 409) setConflict(true);
-      }
-    } finally {
-      saving.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  }
-
-  return <Screen go={leave} active="panel" scrollEnabled={!mapGestureActive}>
-    <Head title="Mapa del local" subtitle={branchName || 'Sucursal seleccionada'} back="Panel" onBack={() => leave('panel')} />
-    <View style={{ gap: 16, paddingTop: 20 }}>
-      <Text style={{ color: C.muted }}>Estás editando el borrador privado. Solo Publicar mapa cambia lo que ve el personal y los clientes.</Text>
-      {error ? <Info title="No pudimos completar la acción">{error}</Info> : null}
-      {message ? <Info title="Guardado">{message}</Info> : null}
-      {!saved ? (error ? <Primary onPress={reload}>Reintentar</Primary> : <ActivityIndicator color={C.navy} />) : <>
+  const selectionTools = selected && canDraw ? <FieldCard label="Nombre de la figura"
+    value={String(selected.label ?? '')} editable={!busy}
+    onChangeText={value => changeElement(selected.id, { label: value })} /> : null;
+  const tools = <View style={S.section}>
+        <Text style={S.detail}>{dirty || !saved?.document ? 'Cambios sin guardar' : 'Sin cambios locales'}</Text>
+        <Text accessibilityRole="header" style={S.sectionTitle}>Herramientas</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1 }}><Primary variant="light" disabled={busy || mapGestureActive || !history.past.length || mode === 'review'}
             onPress={() => travel('undo')}>Deshacer</Primary></View>
@@ -271,69 +300,47 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
           changeMode(mode === 'review' ? 'move' : 'review');
         }}>{mode === 'review' ? 'Volver a dibujar' : 'Revisar distribución'}</Primary>
         <Primary variant={mode === 'associate' ? 'dark' : 'light'} disabled={busy || !preview.document}
-          onPress={() => changeMode('associate')}>Asociar y publicar</Primary>
+          onPress={() => changeMode('associate')}>Asociar estantes</Primary>
         </>}
-        {mode === 'review' ? <Info>Vista de revisión: puedes recorrer y seleccionar figuras, pero no modificarlas. Sigue siendo un borrador privado.</Info> : null}
+        {mode === 'review' ? <Text style={S.detail}>Puedes recorrer el mapa sin modificar las figuras.</Text> : null}
+  </View>;
+
+  return <Screen go={leave} active="panel" scrollEnabled={!mapGestureActive}>
+    <Head title="Editar mapa" subtitle={branchName} back="Tienda" onBack={() => leave('panel')} />
+    <View style={S.section}>
+      {!saved ? (error ? <Primary onPress={reload}>Reintentar</Primary> : <ActivityIndicator color={C.navy} />) : <>
         {preview.document ? <MapViewport document={preview.document} onGestureActive={gestureActive}
           selectedElementId={selectedId} onSelectElement={selectElement} onMoveElement={moveElement}
           onResizeElement={resizeElement} onAddElement={canDraw ? addElement : undefined}
+          onRemoveElement={canDraw ? remove : undefined} onDuplicateElement={canDraw ? duplicate : undefined}
           onRotateElement={canDraw ? rotateElement : undefined} rotationError={error}
           mode={mode === 'associate' ? 'review' : mode} disabled={busy} resetKey={canvasRevision}
-          compact={mode === 'associate'}>
-          {mode === 'associate' ? <MapAssociations key={branchId} branchId={branchId} accessToken={accessToken}
+          tools={tools} selectionTools={selectionTools}
+          mapFirst compact={mode === 'associate'} />
+          : <><Info title="Revisa el tamaño del área o de la figura">{preview.error}</Info>{selectionTools}{tools}</>}
+      </>}
+      {error ? <Info title="No pudimos completar la acción">{error}</Info> : null}
+      {conflict ? <Primary variant="light" disabled={busy} onPress={reload}>Recargar mapa</Primary> : null}
+      {message ? <Info title="Guardado">{message}</Info> : null}
+      {saved ? <>
+        {mode === 'associate' ? <MapAssociations key={branchId} branchId={branchId} accessToken={accessToken}
             elements={elements} links={currentLinks} selectedId={selectedId} onAssign={assignShelf}
             pickerTarget={pickerTarget} onOpenPicker={setPickerTarget} onClosePicker={() => setPickerTarget(null)}
             onOpenShelves={shelfId => leave('shelves', shelfId ? { shelfId } : undefined)} disabled={busy} /> : null}
-        </MapViewport>
-          : <Info title="Revisa el tamaño del área o de la figura">{preview.error}</Info>}
-        {selected && canDraw ? <>
-          <Text style={{ color: C.navy, fontWeight: '700' }}>Ajustar figura seleccionada</Text>
-          <Info>Los tamaños y posiciones son relativos. El giro va de 0 a menos de 360 grados. Los cambios se guardan al pulsar Guardar borrador.</Info>
-          {[['label', 'Nombre de la figura'], ['x', 'Posición horizontal'], ['y', 'Posición vertical'],
-            ['width', 'Ancho de la figura'], ['height', 'Largo de la figura'], ['rotation', 'Giro (grados)']].map(([name, label]) =>
-            <FieldCard key={name} label={label} value={String(selected[name] ?? '')}
-              keyboardType={name === 'label' ? 'default' : 'decimal-pad'} editable={!busy}
-              onChangeText={value => changeElement(selected.id, { [name]: value })} />)}
-          <Primary variant="light" disabled={busy || !preview.document || elements.length >= MAX_MAP_ELEMENTS}
-            onPress={duplicate}>Duplicar figura</Primary>
-          <Primary variant="light" disabled={busy} onPress={() => setRemoveId(selected.id)}>Quitar figura</Primary>
-        </> : null}
-        {removeId && elements.some(element => element.id === removeId) ? <Info title="¿Quitar esta figura del borrador?">
-          <Text>Se quitará solo la figura del mapa. No se elimina ningún estante, producto o equipo.</Text>
-          <Primary variant="danger" disabled={busy} onPress={() => {
-            if (saving.current) return;
-            edit(previous => ({ ...previous, elements: previous.elements.filter(element => element.id !== removeId) }));
-            if (selectedId === removeId) setSelectedId(null);
-            setRemoveId(null); setMessage(''); setError('');
-          }}>Confirmar eliminación</Primary>
-          <Primary variant="light" disabled={busy} onPress={() => setRemoveId(null)}>Conservar figura</Primary>
-        </Info> : null}
-        {mode === 'associate' ? <>
-          <Text style={{ color: C.navy, fontWeight: '700', fontSize: 18 }}>Cuando termines</Text>
-          <Primary onPress={save} loading={busy} disabled={conflict || mapGestureActive || !preview.document || (!dirty && saved.document !== null)}>Guardar borrador</Primary>
-          <Text style={{ color: C.muted }}>{!saved.document ? 'Guarda el borrador para conservarlo.' : dirty ? 'Guarda tus cambios antes de publicar.' : 'Cambios guardados.'} Publicar hará visible esta distribución para personal y clientes.</Text>
-          {saved.invalid_element_ids?.length ? <Info>Hay estantes que ya no están disponibles. Cambia o quita esas asociaciones y guarda.</Info> : null}
-          {!currentLinks.length ? <Text style={{ color: C.muted }}>Elige al menos un estante para poder publicar.</Text> : null}
-          <Primary disabled={busy || dirty || conflict || !currentLinks.length || Boolean(saved.invalid_element_ids?.length)}
-            onPress={() => setConfirmPublish(true)}>Publicar mapa</Primary>
-          {confirmPublish ? <Info title="¿Publicar esta distribución?">
-            <Text>Se reemplazará el mapa publicado por la versión guardada del borrador. Tus próximas ediciones seguirán siendo privadas hasta volver a publicar.</Text>
-            <Primary disabled={busy} onPress={publish}>Confirmar publicación</Primary>
-            <Primary variant="light" disabled={busy} onPress={() => setConfirmPublish(false)}>Cancelar publicación</Primary>
-          </Info> : null}
-        </> : null}
-        <Primary variant="light" disabled={busy} onPress={() => leave('map-published')}>Ver mapa publicado</Primary>
         {mode !== 'associate' ? <>
-        <Info title="Prepara el área">Ajusta el ancho y el largo al tanteo. No necesitas medir el local: estos tamaños solo indican su proporción. La vista previa cambia al escribir; guarda para conservar los cambios.</Info>
+        <MapDisclosure title="Configuración del plano" disabled={busy} forceOpen={Boolean(preview.error)}>
+        <Text style={S.detail}>Ancho y largo indican la proporción, no medidas reales del local.</Text>
         <FieldCard label="Ancho del área" value={fields.width} keyboardType="decimal-pad" editable={!busy && canDraw}
           onChangeText={width => { if (!saving.current && canDraw) edit(previous => ({ ...previous, fields: { ...previous.fields, width } })); }} />
         <FieldCard label="Largo del área" value={fields.height} keyboardType="decimal-pad" editable={!busy && canDraw}
           onChangeText={height => { if (!saving.current && canDraw) edit(previous => ({ ...previous, fields: { ...previous.fields, height } })); }} />
-        <Text style={{ color: C.muted }}>Versión del borrador: {saved.version} · Figuras en edición: {elements.length}</Text>
-        <Primary onPress={save} loading={busy} disabled={conflict || mapGestureActive || !preview.document || (!dirty && saved.document !== null)}>Guardar borrador</Primary>
+        </MapDisclosure>
         </> : null}
-        <Primary variant="light" disabled={busy} onPress={reload}>Recargar versión guardada</Primary>
-      </>}
+        <Primary onPress={save} loading={busy}
+          disabled={conflict || mapGestureActive || !preview.document || (!dirty && saved.document !== null && !needsPublish)}>Guardar</Primary>
+        <Text style={S.detail}>Guardar actualiza el mapa visible si tiene al menos un estante asociado.</Text>
+        <Primary variant="light" disabled={busy} onPress={() => leave('map-published')}>Ver mapa</Primary>
+      </> : null}
     </View>
   </Screen>;
 }

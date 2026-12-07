@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { ClientBottomNav } from '../../components/layout';
 import { useAuth } from '../../context/AuthContext';
 import { loginLogo } from '../../theme/assets';
-import { getCustomerBranches, getCustomerHome } from '../../services/customerService';
+import { getCustomerHome } from '../../services/customerService';
 import { branchOpeningStatus, formatOperatingDays } from '../../utils/branchStatus';
 import { useSafeInsets } from '../../components/safeArea';
 import ArrowUpRight from '../../components/ArrowUpRight';
 import NoReading from '../../components/NoReading';
 import { customerHomeStyles as S, customerHomeTokens as C } from '../../theme/customerHome';
+import BranchSelector from '../../components/BranchSelector';
+import { useCustomerBranches } from '../../utils/useCustomerBranches';
 
 const AFORO = {
   available: {
@@ -36,61 +38,40 @@ const PILL = {
 };
 const AFORO_PILL = { ...PILL, medium: [S.pillMedium, S.pillMediumText] };
 
-export default function CustomerHomeScreen({ go, back }) {
+export default function CustomerHomeScreen({ go, back, params }) {
   const { accessToken } = useAuth();
   const insets = useSafeInsets();
-  const [branches, setBranches] = useState([]);
-  const [selectedBranchId, setSelectedBranchId] = useState(null);
-  const [loadingBranches, setLoadingBranches] = useState(true);
-  const [selectingBranch, setSelectingBranch] = useState(false);
-  const [branchError, setBranchError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  const [aforo, setAforo] = useState(null);
+  const branchState = useCustomerBranches(accessToken, params?.branchId);
+  const { branches, branchId: selectedBranchId, loadingBranches, branchError } = branchState;
+  const [aforoResult, setAforo] = useState(null);
+  const aforo = aforoResult?.branchId === selectedBranchId ? aforoResult.data : null;
   const [loadingAforo, setLoadingAforo] = useState(false);
   const [aforoError, setAforoError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      if (!accessToken) return;
-      setLoadingBranches(true);
-      setBranchError('');
-      try {
-        const data = await getCustomerBranches(accessToken, { page: 1, pageSize: 5 });
-        if (!active) return;
-        const items = Array.isArray(data?.items) ? data.items : [];
-        setBranches(items);
-        setSelectedBranchId((previous) => previous || items[0]?.id || null);
-      } catch (error) {
-        if (active) setBranchError(error?.message || 'No se pudieron cargar las sucursales.');
-      } finally {
-        if (active) setLoadingBranches(false);
-      }
-    })();
-    return () => { active = false; };
-  }, [accessToken, attempt]);
+  const aforoRequest = useRef(0);
 
   const loadAforo = useCallback(async (branchId) => {
     if (!accessToken || !branchId) return;
+    const request = ++aforoRequest.current;
     setLoadingAforo(true);
     setAforoError('');
     try {
       const data = await getCustomerHome(accessToken, branchId);
-      setAforo(data);
+      if (request === aforoRequest.current) setAforo({ branchId, data });
     } catch (error) {
-      setAforoError(error?.message || 'No se pudo consultar el aforo de la sucursal.');
+      if (request === aforoRequest.current) setAforoError(error?.message || 'No se pudo consultar el aforo de la sucursal.');
     } finally {
-      setLoadingAforo(false);
+      if (request === aforoRequest.current) setLoadingAforo(false);
     }
   }, [accessToken]);
 
   useEffect(() => {
     if (!selectedBranchId) return;
+    const requestScope = aforoRequest;
     let active = true;
     Promise.resolve().then(() => {
       if (active) loadAforo(selectedBranchId);
     });
-    return () => { active = false; };
+    return () => { active = false; requestScope.current++; };
   }, [selectedBranchId, loadAforo]);
 
   const selectedBranch = branches.find((branch) => branch.id === selectedBranchId) || branches[0] || null;
@@ -120,42 +101,12 @@ export default function CustomerHomeScreen({ go, back }) {
 
       <View style={S.storeCard}>
         <View style={S.storeTop}>
-          <Text style={S.storeName}>{selectedBranch?.name || 'Tu tienda'}</Text>
+          <BranchSelector appearance="home" {...branchState} />
           <View style={[S.pill, pillStyle]}><Text style={[S.pillText, pillText]}>{opening.label}</Text></View>
         </View>
         <Text style={S.storeDetail}>{scheduleText}</Text>
         {selectedBranch?.address ? <Text style={S.storeMeta}>{selectedBranch.address}</Text> : null}
         {activeStore?.business_category ? <Text style={S.storeMeta}>{activeStore.business_category}</Text> : null}
-        {branches.length > 1 || selectingBranch ? <Pressable accessibilityRole="button"
-          accessibilityLabel="Cambiar de tienda" onPress={() => { setSelectingBranch(true); setAttempt((value) => value + 1); }}
-          style={({ pressed }) => [S.change, pressed && S.pressed]}>
-          <Text style={S.changeText}>Cambiar de tienda</Text>
-        </Pressable> : null}
-        {selectingBranch ? <View>
-          {loadingBranches ? <View style={S.center}>
-            <ActivityIndicator size="small" color={C.primary} />
-            <Text style={S.note}>Consultando sucursales…</Text>
-          </View> : null}
-          {branchError ? <View style={S.notice}>
-            <Text style={S.noticeText}>No pudimos cargar las sucursales. Intenta de nuevo.</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Reintentar sucursales" onPress={() => setAttempt((value) => value + 1)}
-              style={({ pressed }) => [S.refresh, pressed && S.pressed]}><Text style={S.refreshText}>Reintentar</Text></Pressable>
-          </View> : null}
-          {!loadingBranches && !branchError && branches.length === 0 ? <Text style={S.note}>No hay sucursales disponibles.</Text> : null}
-          {branches.map((branch) => {
-            const option = branchOpeningStatus(branch);
-            return <Pressable key={branch.id} accessibilityRole="button" accessibilityLabel={branch.name}
-              onPress={() => { setSelectedBranchId(branch.id); setSelectingBranch(false); }}
-              style={({ pressed }) => [S.branchRow, pressed && S.pressed]}>
-              <Text style={S.branchName}>{branch.name}</Text>
-              <Text style={S.storeDetail}>{option.label}</Text>
-            </Pressable>;
-          })}
-          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar lista de tiendas"
-            onPress={() => setSelectingBranch(false)} style={({ pressed }) => [S.change, pressed && S.pressed]}>
-            <Text style={S.changeText}>Cerrar lista</Text>
-          </Pressable>
-        </View> : null}
       </View>
 
       <View>
@@ -199,14 +150,14 @@ export default function CustomerHomeScreen({ go, back }) {
       <View>
         <Text accessibilityRole="header" style={S.section}>¿Qué deseas hacer?</Text>
         <View style={S.quickCard}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Buscar productos" onPress={() => go('search')}
+          <Pressable accessibilityRole="button" accessibilityLabel="Buscar productos" onPress={() => go('search', { branchId: selectedBranchId })}
             style={({ pressed }) => [S.quickRow, pressed && S.pressed]}>
             <View style={{ flex: 1 }}><Text style={S.quickText}>Buscar productos</Text>
               <Text style={S.quickDetail}>Consulta disponibilidad en repisa</Text></View>
             <ArrowUpRight />
           </Pressable>
           <View style={S.divider} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Estantes y ubicaciones" onPress={() => go('map')}
+          <Pressable accessibilityRole="button" accessibilityLabel="Estantes y ubicaciones" onPress={() => go('map', { branchId: selectedBranchId })}
             style={({ pressed }) => [S.quickRow, pressed && S.pressed]}>
             <View style={{ flex: 1 }}><Text style={S.quickText}>Estantes y ubicaciones</Text>
               <Text style={S.quickDetail}>Ubica pasillos y repisas de la tienda</Text></View>

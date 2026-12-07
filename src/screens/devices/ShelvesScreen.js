@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   Copy, ErrorNotice, FieldCard, Info, LoadState, Primary, SectionLabel, useData, useDevices,
 } from './DeviceUI';
@@ -42,17 +42,19 @@ export function Sheet({ visible, title, subtitle, onClose, busy = false, childre
   const insets = useSafeInsets();
   const close = () => { if (!busy) onClose(); };
   return <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-    <Pressable style={L.sheetBackdrop} onPress={close} accessible={false}>
-      <Pressable style={L.sheetPanel} onPress={event => event.stopPropagation()} accessible={false} accessibilityViewIsModal>
-        <ScrollView keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[L.sheetContent, { paddingBottom: 24 + insets.bottom }]}>
-          <Text accessibilityRole="header" style={L.sheetTitle}>{title}</Text>
-          {subtitle ? <Text style={L.detail}>{subtitle}</Text> : null}
-          <View style={L.changes}>{children}</View>
-          <ShelfAction secondary disabled={busy} onPress={close}>Cerrar</ShelfAction>
-        </ScrollView>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={{ flex: 1 }}>
+      <Pressable style={L.sheetBackdrop} onPress={close} accessible={false}>
+        <Pressable style={L.sheetPanel} onPress={event => event.stopPropagation()} accessible={false} accessibilityViewIsModal>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
+            contentContainerStyle={[L.sheetContent, { paddingBottom: 24 + insets.bottom }]}>
+            <Text accessibilityRole="header" style={L.sheetTitle}>{title}</Text>
+            {subtitle ? <Text style={L.detail}>{subtitle}</Text> : null}
+            <View style={L.changes}>{children}</View>
+            <ShelfAction secondary disabled={busy} onPress={close}>Cerrar</ShelfAction>
+          </ScrollView>
+        </Pressable>
       </Pressable>
-    </Pressable>
+    </KeyboardAvoidingView>
   </Modal>;
 }
 

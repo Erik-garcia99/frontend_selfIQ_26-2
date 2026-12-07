@@ -110,7 +110,9 @@ test('AppNavigator, Panel, Settings, BranchSwitcher y CustomerHome cablean edici
   assert.equal(settings.includes("go('branch-edit')"), false, 'La información de tienda tiene su acceso principal en Tienda');
 
   const switcher = fs.readFileSync(new URL('../src/components/BranchSwitcher.js', import.meta.url), 'utf8');
-  assert.ok(switcher.includes('branchOpeningStatus'));
+  assert.ok(switcher.includes('<BranchSelector'));
+  const selector = fs.readFileSync(new URL('../src/components/BranchSelector.js', import.meta.url), 'utf8');
+  assert.ok(selector.includes('branchOpeningStatus'), 'El selector compartido conserva el estado por horario');
 
   const customerHome = fs.readFileSync(new URL('../src/screens/customer/CustomerHomeScreen.js', import.meta.url), 'utf8');
   assert.ok(customerHome.includes('branchOpeningStatus'), 'El Inicio del cliente muestra horario, no estado de conexión');

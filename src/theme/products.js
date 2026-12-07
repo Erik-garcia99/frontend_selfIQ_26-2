@@ -49,6 +49,8 @@ export const productsStyles = StyleSheet.create({
   rowBody: { flex: 1, gap: 4 },
   name: { color: T.text, fontSize: 17, lineHeight: 23, fontWeight: '500' },
   detail: { color: T.secondary, fontSize: 13, lineHeight: 19 },
+  locationLink: { minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 },
+  locationText: { color: T.primary, fontSize: 14, fontWeight: '600' },
   badge: {
     borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5,
     backgroundColor: T.soft,

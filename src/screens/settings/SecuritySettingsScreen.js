@@ -15,7 +15,7 @@ export default function SecuritySettingsScreen({ go }) {
   return <PasswordForm key={user?.id || 'password'} go={go} accessToken={accessToken} />;
 }
 
-export function PasswordForm({ go, accessToken }) {
+export function PasswordForm({ go, accessToken, pageProps = {} }) {
   const [form, setForm] = useState(empty);
   const [errors, setErrors] = useState({});
   const [feedback, setFeedback] = useState(null);
@@ -51,7 +51,8 @@ export function PasswordForm({ go, accessToken }) {
     } finally { saving.current = false; }
   }
   const busy = task.loading;
-  return <AccountPage title="Seguridad y contraseña" go={route => { if (!saving.current) go(route); }} back busy={busy}>
+  return <AccountPage {...pageProps} title="Seguridad y contraseña" go={route => { if (!saving.current) go(route); }} back busy={busy}
+    onBack={pageProps.onBack ? () => { if (!saving.current) pageProps.onBack(); } : undefined}>
     <View style={S.section}>
       <Text accessibilityRole="header" style={S.sectionTitle}>Cambiar contraseña</Text>
       <View style={S.formGroup}>

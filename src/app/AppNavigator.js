@@ -65,7 +65,7 @@ import CustomerHome from '../screens/customer/CustomerHomeScreen';
 import CustomerSearch from '../screens/customer/CustomerSearchScreen';
 import CustomerMap from '../screens/customer/CustomerMapScreen';
 import CustomerPurchases from '../screens/customer/CustomerPurchasesScreen';
-import CustomerProfile from '../screens/customer/CustomerProfileScreen';
+import CustomerProfile, { CustomerDetailsScreen, CustomerSecurityScreen, CustomerPrivacyScreen } from '../screens/customer/CustomerProfileScreen';
 
 const publicScreens = { login: Login, register: Register, recovery: Recovery };
 
@@ -75,6 +75,9 @@ const customerScreens = {
   map: CustomerMap,
   purchases: CustomerPurchases,
   profile: CustomerProfile,
+  'profile-details': CustomerDetailsScreen,
+  'profile-security': CustomerSecurityScreen,
+  'profile-privacy': CustomerPrivacyScreen,
 };
 
 const privateScreens = { home: Home, branch: Branch, 'branch-edit': EditBranch, settings: Settings, panel: Panel, alerts: Alerts, tokens: Tokens, logs: Logs, people: People, 'map-draft': MapDraft, 'map-published': PublishedMap, approve: Approve, gateway: Gateway,
@@ -102,9 +105,9 @@ function CustomerNavigator() {
   const [route, setRoute] = useState('home');
   const [params, setParams] = useState(null);
   const [history, setHistory] = useState([]);
-  const go = (next, nextParams) => {
+  const go = (next, nextParams, returnParams) => {
     if (next === route) return;
-    setHistory((h) => [...h, route]);
+    setHistory((h) => [...h, { route, params: returnParams || params }]);
     setParams(nextParams || null);
     setRoute(customerScreens[next] ? next : 'home');
   };
@@ -116,8 +119,8 @@ function CustomerNavigator() {
     }
     const prev = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
-    setRoute(customerScreens[prev] ? prev : 'home');
-    setParams(null);
+    setRoute(customerScreens[prev.route] ? prev.route : 'home');
+    setParams(prev.params);
   };
   const Screen = customerScreens[route] || CustomerHome;
   return <Screen key={route} go={go} back={back} params={params} />;

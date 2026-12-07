@@ -81,11 +81,36 @@ export function mapResizeHandles(document, viewport, camera, selectedId) {
   });
 }
 
-export function pickMapResizeHandle(document, viewport, camera, selectedId, point) {
-  const handles = mapResizeHandles(document, viewport, camera, selectedId)
+// Controles del editor simplificado, en coordenadas de pantalla y con blancos
+// táctiles separados. Los identificadores de resize siguen siendo esquinas
+// reales de la figura, incluso cuando está girada.
+export function mapFigureHandles(document, viewport, camera, selectedId) {
+  const corners = mapResizeHandles(document, viewport, camera, selectedId);
+  if (!corners.length || viewport.width < 112 || viewport.height < 112) return [];
+  const sorted = [...corners].sort((a, b) => a.corner.y - b.corner.y || a.corner.x - b.corner.x);
+  const bottom = sorted.slice(2).sort((a, b) => a.corner.x - b.corner.x);
+  const top = sorted.slice(0, 2).sort((a, b) => a.corner.x - b.corner.x);
+  const minX = Math.min(...corners.map(handle => handle.corner.x)), maxX = Math.max(...corners.map(handle => handle.corner.x));
+  const minY = Math.min(...corners.map(handle => handle.corner.y)), maxY = Math.max(...corners.map(handle => handle.corner.y));
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const left = clamp(Math.min(minX, cx - 32), 24, viewport.width - 88);
+  const right = clamp(Math.max(maxX, cx + 32), left + 64, viewport.width - 24);
+  const upper = clamp(Math.min(minY, cy - 32), 24, viewport.height - 88);
+  const lower = clamp(Math.max(maxY, cy + 32), upper + 64, viewport.height - 24);
+  return [
+    { ...top[0], action: 'remove', x: left, y: upper },
+    { ...top[1], action: 'duplicate', x: right, y: upper },
+    { ...bottom[0], action: 'resize', x: left, y: lower },
+    { ...bottom[1], action: 'resize', x: right, y: lower },
+  ];
+}
+
+export function pickMapResizeHandle(document, viewport, camera, selectedId, point, cornerActions = false) {
+  const handles = (cornerActions ? mapFigureHandles(document, viewport, camera, selectedId).filter(handle => handle.action === 'resize')
+    : mapResizeHandles(document, viewport, camera, selectedId))
     .map(handle => ({ ...handle, distance: Math.hypot(point.x - handle.x, point.y - handle.y) }))
     .sort((a, b) => a.distance - b.distance);
-  return handles[0]?.distance <= 22 ? handles[0].id : null;
+  return handles[0]?.distance <= (cornerActions ? 24 : 22) ? handles[0].id : null;
 }
 
 export function touchFrame(touches) {

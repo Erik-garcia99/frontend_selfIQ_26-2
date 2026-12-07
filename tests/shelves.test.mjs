@@ -98,6 +98,7 @@ const domProps = props => Object.fromEntries(
 );
 const rn = {
   StyleSheet: { create: styles => styles },
+  KeyboardAvoidingView: ({ children }) => React.createElement('div', null, children),
   ActivityIndicator: () => null,
   Image: () => null,
   ScrollView: ({ children }) => React.createElement('main', null, children),
@@ -496,7 +497,9 @@ test('R6 el panel respeta el cierre, bloquea durante cambios y no propaga toques
   let closed = 0, stopped = 0;
   for (const busy of [false, true]) {
     const tree = Sheet({ visible: true, title: 'Producto', busy, onClose: () => { closed += 1; } });
-    const backdrop = tree.props.children;
+    const keyboard = tree.props.children;
+    assert.equal(keyboard.props.behavior, 'padding');
+    const backdrop = keyboard.props.children;
     const panel = backdrop.props.children;
     panel.props.onPress({ stopPropagation: () => { stopped += 1; } });
     assert.equal(closed, busy ? 2 : 0);

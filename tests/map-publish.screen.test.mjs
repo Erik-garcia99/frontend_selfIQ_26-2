@@ -43,19 +43,22 @@ function harness(path, props, replacements, exportName = 'default') {
   mod.filename = filename; mod.paths = Module._nodeModulePaths(dirname(filename));
   const modules = {
     react: hooks,
-    'react-native': { View: wrap, Text: wrap, ActivityIndicator: wrap,
+    'react-native': { View: wrap, KeyboardAvoidingView: wrap, Text: wrap, ActivityIndicator: wrap,
       Modal: wrap, ScrollView: wrap, Pressable: Touch, TextInput: Input,
       StyleSheet: { create: styles => styles, absoluteFill: {} },
       AppState: { addEventListener: (_event, handler) => {
         listeners.add(handler); return { remove: () => listeners.delete(handler) };
       } } },
     '../layout': ui,
+    '../safeArea': { useSafeInsets: () => ({ top: 24, bottom: 0 }) },
     '../../theme/colors': { colors: {} },
     '../../services/deviceAdapter': { deviceAdapter: {
       listShelves: () => assert.fail('Consulta de lista no esperada'),
       readShelf: () => assert.fail('Consulta de contenido no esperada'),
     } },
     './MapViewport': Preview,
+    './MapUI': { MapDisclosure: wrap },
+    '../../theme/maps': { mapStyles: {} },
     './MapSheet': () => null,
     ...replacements,
   };
@@ -335,5 +338,55 @@ test('el selector abre Estantes en ese estante para elegir sus productos', async
   screen.render(); await tick();
   touch(screen, 'Elegir productos de este estante').onPress();
   assert.equal(opened, 'shelf');
+  screen.unmount();
+});
+
+test('R15 consulta del personal prioriza plano y mantiene selección/ficha sin capacidades de edición', async () => {
+  const Sheet = ({ shelfId }) => React.createElement('aside', null, `Ficha ${shelfId}`);
+  const screen = harness('../src/components/maps/PublishedMap.js',
+    { branchId: 'branch', accessToken: 'token', appearance: 'staff' },
+    { '../../services/mapService': { mapService: { readPublished: async () => published } },
+      './MapSheet': Sheet }, 'PublishedMapContent');
+  screen.render(); await tick();
+  let viewport = find(screen.render(), Preview);
+  assert.equal(viewport.mapFirst, true);
+  assert.equal(viewport.compact, true);
+  assert.equal(viewport.onMoveElement, undefined);
+  assert.equal(viewport.onAddElement, undefined);
+  assert.equal(viewport.onResizeElement, undefined);
+  assert.doesNotMatch(html(screen), /Versión publicada|Información del mapa/);
+  viewport.onSelectElement('figure');
+  button(screen, 'Ver productos del estante').onPress();
+  assert.equal(find(screen.render(), Sheet).shelfId, 'shelf');
+  button(screen, 'Cerrar ficha').onPress();
+  assert.equal(find(screen.render(), Sheet), null);
+  button(screen, 'Estante A').onPress();
+  viewport = find(screen.render(), Preview);
+  assert.equal(viewport.selectedElementId, 'figure');
+  screen.unmount();
+});
+
+test('R15 consulta del personal permite reintentar sin mapa ficticio y conserva avisos de estantes retirados', async () => {
+  let result = new Error('Sin conexión');
+  const screen = harness('../src/components/maps/PublishedMap.js',
+    { branchId: 'branch', accessToken: 'token', appearance: 'staff' },
+    { '../../services/mapService': { mapService: { readPublished: async () => {
+      if (result instanceof Error) throw result;
+      return result;
+    } } } }, 'PublishedMapContent');
+  screen.render(); await tick();
+  assert.equal(find(screen.render(), Preview), null);
+  assert.match(html(screen), /Sin conexión/);
+  result = { ...published, status: 'needs_update', links: [] };
+  button(screen, 'Reintentar').onPress();
+  screen.render(); await tick();
+  const markup = html(screen);
+  assert.ok(markup.indexOf('Croquis') < markup.indexOf('necesita actualización'));
+  assert.equal(button(screen, 'Estante A'), null);
+  result = { version: 0, document: null };
+  button(screen, 'Actualizar mapa').onPress();
+  screen.render(); await tick();
+  assert.equal(find(screen.render(), Preview), null);
+  assert.match(html(screen), /todavía no tiene un mapa publicado/);
   screen.unmount();
 });

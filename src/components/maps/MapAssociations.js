@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Info, Primary } from '../layout';
 import { deviceAdapter } from '../../services/deviceAdapter';
 import { colors as C } from '../../theme/colors';
+import { useSafeInsets } from '../safeArea';
 
 // Solo reconoce estantes existentes. No crea productos ni modifica hardware.
 export default function MapAssociations({ branchId, accessToken, elements, links, selectedId, onAssign,
@@ -58,6 +59,7 @@ export default function MapAssociations({ branchId, accessToken, elements, links
 // Una elección coloca el estante. El contenido es una consulta opcional.
 export function ShelfPicker({ branchId, accessToken, elements, links, selectedId, state,
   onAssign, onClose, onRefresh, onOpenShelves, disabled = false }) {
+  const insets = useSafeInsets();
   const [query, setQuery] = useState('');
   const [detailRequest, setDetailRequest] = useState(null);
   const [detail, setDetail] = useState({ loading: false, data: null, error: '' });
@@ -88,7 +90,7 @@ export function ShelfPicker({ branchId, accessToken, elements, links, selectedId
     setDetailRequest({ id });
   };
   return <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-    <View style={S.overlay}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={S.overlay}>
       <Pressable accessibilityRole="button" accessibilityLabel="Cerrar selección de estante"
         onPress={onClose} style={StyleSheet.absoluteFill} />
       <View style={S.sheet} accessibilityViewIsModal>
@@ -155,7 +157,7 @@ export function ShelfPicker({ branchId, accessToken, elements, links, selectedId
           </Pressable> : null}
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   </Modal>;
 }
 

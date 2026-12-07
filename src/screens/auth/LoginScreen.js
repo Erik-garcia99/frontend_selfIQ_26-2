@@ -28,7 +28,7 @@ export function LoginForm({ go }) {
   const navigate = (route) => { if (!busy) go(route); };
 
   return <View style={S.page}>
-    <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled"
+    <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
       contentContainerStyle={[S.content, { paddingBottom: S.content.paddingBottom + insets.bottom }]}>
       <View style={S.header}>
         <Image source={loginLogo} accessibilityLabel="SelfIQ" resizeMode="contain" style={S.logo} />

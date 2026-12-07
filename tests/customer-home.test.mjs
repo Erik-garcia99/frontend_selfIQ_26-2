@@ -33,6 +33,11 @@ function harness(options = {}) {
       if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
       return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
     },
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = { current: initial };
+      return slots[index];
+    },
     useEffect(callback, deps) {
       const index = cursor++;
       if (!effects[index] || deps.some((value, i) => value !== effects[index].deps[i])) {
@@ -49,9 +54,11 @@ function harness(options = {}) {
   };
   const wrap = ({ children }) => React.createElement('div', null, children);
   const reactNative = {
+    Keyboard: { dismiss: () => {} },
     StyleSheet: { create: value => value, hairlineWidth: 1 },
     View: wrap,
     ScrollView: wrap,
+    Modal: ({ visible, children }) => visible ? React.createElement('section', null, children) : null,
     Image: ({ accessibilityLabel, source }) => React.createElement('img', { alt: accessibilityLabel, src: source }),
     Text: ({ children }) => React.createElement('span', null, children),
     ActivityIndicator: () => React.createElement('i', null, 'Cargando'),
@@ -86,7 +93,7 @@ function harness(options = {}) {
       if (id.endsWith('/services/customerService')) return service;
       if (id.endsWith('/theme/assets')) return { loginLogo: 'login_logo.png' };
       if (id.endsWith('/components/safeArea')) return { useSafeInsets: () => ({ bottom: 0 }) };
-      if (id.endsWith('/ArrowUpRight') || id.endsWith('/NoReading')) return { __esModule: true, default: () => null };
+      if (id.endsWith('/ArrowUpRight') || id.endsWith('/NoReading') || id.endsWith('/ChevronDownIcon')) return { __esModule: true, default: () => null };
       if (!id.startsWith('.')) return require(id);
       let path = resolve(dirname(filename), id);
       if (!extname(path)) path += '.js';

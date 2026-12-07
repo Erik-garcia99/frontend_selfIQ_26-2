@@ -1,801 +1,199 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { ClientScreen, Head, Info, Primary, SectionLabel } from '../../components/layout';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
-import {
-  getCustomerBranches,
-  getCustomerCategories,
-  getCustomerProducts,
-} from '../../services/customerService';
-import {
-  cancelGuideRequest,
-  confirmGuideRequest,
-  createGuideRequest,
-  getGuideRequest,
-  GUIDE_TERMINAL,
-  guideMessage,
-} from '../../services/guideService';
-import { colors as C } from '../../theme/colors';
-import { layoutStyles as L } from '../../theme/layout';
+import { ClientBottomNav } from '../../components/layout';
+import { AccountIcon } from '../../components/account';
+import BranchSelector from '../../components/BranchSelector';
+import { useSafeInsets } from '../../components/safeArea';
+import { getCustomerCategories, getCustomerProducts } from '../../services/customerService';
+import { guideMessage } from '../../services/guideService';
+import { useCustomerBranches } from '../../utils/useCustomerBranches';
+import { CategoryChips, CategorySheet, ProductSheet, ProductsPager } from '../devices/ProductsUI';
+import { guideIsOpen } from '../devices/guideControl';
+import { useCustomerGuide } from './useCustomerGuide';
+import { SearchAction, SearchIcon, SearchLoading, SearchNotice, SearchProductRow } from './CustomerSearchUI';
+import { customerSearchStyles as S, customerSearchTokens as C } from '../../theme/customerSearch';
 
-const AVAILABILITY_CONFIG = {
-  available: {
-    label: 'Disponible en repisa',
-    color: '#1B873F',
-    bg: '#EAF8EE',
-  },
-  low: {
-    label: 'Disponibilidad baja',
-    color: '#B45309',
-    bg: '#FEF3C7',
-  },
-  out_of_stock: {
-    label: 'Agotado en repisa',
-    color: C.danger,
-    bg: '#FDE8E8',
-  },
-  no_data: {
-    label: 'Sin información reciente',
-    color: C.muted,
-    bg: '#EEF3F7',
-  },
-};
+const PAGE_SIZE = 5;
+
+// El endpoint no filtra por estante. Solo en ese recorrido se consultan todas
+// las páginas antes de filtrar/paginar; una página vacía no prueba un estante vacío.
+export async function loadSearchProducts(token, branchId, filters, isCurrent = () => true) {
+  const { query, category, page, shelfId } = filters;
+  const options = { q: query, category, page: shelfId ? 1 : page, pageSize: shelfId ? 50 : PAGE_SIZE };
+  const first = await getCustomerProducts(token, branchId, options);
+  if (!shelfId || !isCurrent()) return first;
+  let items = first.items || [];
+  for (let n = 2; n <= first.total_pages; n++) {
+    if (!isCurrent()) return null;
+    const next = await getCustomerProducts(token, branchId, { ...options, page: n });
+    items = items.concat(next.items || []);
+  }
+  const matching = items.filter(item => String(item.shelf_id) === String(shelfId));
+  return { items: matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    total_pages: Math.max(1, Math.ceil(matching.length / PAGE_SIZE)) };
+}
 
 export default function CustomerSearchScreen({ go, back, params }) {
   const { accessToken } = useAuth();
-
-  const [branches, setBranches] = useState([]);
-  const [selectedBranchId, setSelectedBranchId] = useState(null);
-
+  const insets = useSafeInsets();
+  const branchState = useCustomerBranches(accessToken, params?.branchId);
+  const { branches, branchId, loadingBranches: branchLoading, branchError, reloadBranches } = branchState;
+  const [filters, setFilters] = useState({
+    query: params?.query || '', category: params?.category || '',
+    page: params?.page || 1, shelfId: params?.shelfId || null,
+  });
+  const [draftQuery, setDraftQuery] = useState(params?.query || '');
   const [categories, setCategories] = useState([]);
-  const [selectedCategory, setSelectedCategory] = useState('');
+  const [categoryError, setCategoryError] = useState(false);
+  const [categoryAttempt, setCategoryAttempt] = useState(0);
+  const [categorySheet, setCategorySheet] = useState(false);
+  const [result, setResult] = useState({ items: [], total_pages: 1 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const guide = useCustomerGuide(accessToken, branchId);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-
-  const [products, setProducts] = useState([]);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const pageSize = 5;
-  const [shelfFilter, setShelfFilter] = useState(params?.shelfId || null);
-
-  // Sincronizar filtro de estante cuando cambian los parámetros de navegación
-  useEffect(() => {
-    if (!params?.shelfId) return;
-    let isCurrent = true;
-    Promise.resolve().then(() => {
-      if (isCurrent) setShelfFilter(params.shelfId);
-    });
-    return () => { isCurrent = false; };
-  }, [params]);
-  const [loadingProducts, setLoadingProducts] = useState(false);
-  const [error, setError] = useState(null);
-
-  // Estado de la Guía LED activa
-  const [activeGuideProduct, setActiveGuideProduct] = useState(null);
-  const [guideState, setGuideState] = useState(null);
-  const [guideLoading, setGuideLoading] = useState(false);
-  const [guideError, setGuideError] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(60);
-
-  const pollTimerRef = useRef(null);
-  const countdownTimerRef = useRef(null);
-
-  // Debounce del término de búsqueda (300 ms)
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedQuery(searchQuery);
+      setFilters(previous => previous.query === draftQuery ? previous : { ...previous, query: draftQuery, page: 1 });
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [draftQuery]);
 
-  // Cargar sucursal inicial
   useEffect(() => {
-    if (!accessToken) return;
-    let isCurrent = true;
-    getCustomerBranches(accessToken, { page: 1, pageSize: 5 })
-      .then((data) => {
-        if (!isCurrent) return;
-        const items = data.items || [];
-        setBranches(items);
-        if (items.length > 0) {
-          setSelectedBranchId((prev) => prev || items[0].id);
-        }
-      })
-      .catch(() => {});
-    return () => { isCurrent = false; };
-  }, [accessToken]);
-
-  // Cargar categorías cuando haya sucursal
-  useEffect(() => {
-    if (!accessToken || !selectedBranchId) return;
-    let isCurrent = true;
-    getCustomerCategories(accessToken, selectedBranchId)
-      .then((data) => {
-        if (!isCurrent) return;
-        setCategories(data.categories || []);
-      })
-      .catch(() => {});
-    return () => { isCurrent = false; };
-  }, [accessToken, selectedBranchId]);
-
-  // Buscar productos al cambiar query, categoría o sucursal
-  const search = useCallback(async () => {
-    if (!accessToken || !selectedBranchId) return;
-    setLoadingProducts(true);
-    setError(null);
-    try {
-      const data = await getCustomerProducts(accessToken, selectedBranchId, {
-        q: debouncedQuery,
-        category: selectedCategory,
-        page,
-        pageSize,
-      });
-      let items = data.items || [];
-      if (shelfFilter) {
-        items = items.filter((p) => String(p.shelf_id) === String(shelfFilter));
+    let active = true;
+    Promise.resolve().then(async () => {
+      if (!active) return;
+      setCategories([]); setCategoryError(false);
+      if (!accessToken || !branchId) return;
+      try {
+        const data = await getCustomerCategories(accessToken, branchId);
+        if (active) setCategories(data.categories || []);
+      } catch {
+        if (active) setCategoryError(true);
       }
-      setProducts(items);
-      setTotalPages(data.total_pages || 1);
-    } catch (err) {
-      setError(err.message || 'No se pudieron consultar los productos.');
-    } finally {
-      setLoadingProducts(false);
-    }
-  }, [accessToken, selectedBranchId, debouncedQuery, selectedCategory, page, pageSize, shelfFilter]);
-
-  useEffect(() => {
-    let isCurrent = true;
-    Promise.resolve().then(() => {
-      if (isCurrent) search();
     });
-    return () => { isCurrent = false; };
-  }, [search]);
-
-  // Resetear a la primera página cuando cambian los filtros
-  useEffect(() => {
-    let isCurrent = true;
-    Promise.resolve().then(() => {
-      if (isCurrent) setPage(1);
-    });
-    return () => { isCurrent = false; };
-  }, [debouncedQuery, selectedCategory, shelfFilter]);
-
-  // Limpieza de timers de guía al desmontar
-  const stopGuideTimers = useCallback(() => {
-    if (pollTimerRef.current) clearInterval(pollTimerRef.current);
-    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
-    pollTimerRef.current = null;
-    countdownTimerRef.current = null;
-  }, []);
+    return () => { active = false; };
+  }, [accessToken, branchId, categoryAttempt]);
 
   useEffect(() => {
-    return () => stopGuideTimers();
-  }, [stopGuideTimers]);
-
-  // Iniciar Guía LED
-  const handleStartGuide = async (product) => {
-    if (!accessToken || !selectedBranchId) return;
-    stopGuideTimers();
-    setActiveGuideProduct(product);
-    setGuideLoading(true);
-    setGuideError(null);
-    setGuideState(null);
-    setTimeLeft(60);
-
-    try {
-      const initial = await createGuideRequest({
-        branchId: selectedBranchId,
-        productId: product.id,
-        accessToken,
-      });
-      setGuideState(initial);
-      setGuideLoading(false);
-
-      // Iniciar cuenta regresiva (60 s)
-      const expireTime = Date.now() + 60000;
-      countdownTimerRef.current = setInterval(() => {
-        const remaining = Math.max(0, Math.ceil((expireTime - Date.now()) / 1000));
-        setTimeLeft(remaining);
-        if (remaining <= 0) {
-          stopGuideTimers();
-        }
-      }, 1000);
-
-      // Polling cada 1.5 s para actualizar estado del LED
-      const reqId = initial.id;
-      pollTimerRef.current = setInterval(async () => {
-        try {
-          const current = await getGuideRequest({
-            branchId: selectedBranchId,
-            requestId: reqId,
-            accessToken,
-          });
-          setGuideState(current);
-          if (GUIDE_TERMINAL.has(current.status)) {
-            stopGuideTimers();
+    let active = true;
+    Promise.resolve().then(async () => {
+      if (!active) return;
+      setResult({ items: [], total_pages: 1, filters, branchId }); setError(false);
+      if (!accessToken || !branchId) { setLoading(false); return; }
+      setLoading(true);
+      try {
+        const data = await loadSearchProducts(accessToken, branchId, filters, () => active);
+        if (active && data) {
+          if (filters.page > data.total_pages) {
+            setFilters(previous => ({ ...previous, page: Math.max(1, data.total_pages) }));
+          } else {
+            setResult({ ...data, filters, branchId });
           }
-        } catch {
-          // Ignorar fallo de un tick
         }
-      }, 1500);
-    } catch (err) {
-      setGuideLoading(false);
-      stopGuideTimers();
-      if (err.status === 409 || err.code === 'guide_channel_busy') {
-        setGuideError('La luz de esta repisa está en uso por otro cliente. Inténtalo en unos segundos.');
-      } else {
-        setGuideError(err.message || 'No se pudo iniciar la guía luminosa.');
+      } catch {
+        if (active) setError(true);
+      } finally {
+        if (active) setLoading(false);
       }
-    }
+    });
+    return () => { active = false; };
+  }, [accessToken, branchId, filters, attempt]);
+
+  const selectedBranch = branches.find(item => item.id === branchId);
+  const ready = !!selectedBranch && !branchError && !branchLoading;
+  const currentResult = result.filters === filters && result.branchId === branchId;
+  const searching = loading || !currentResult || draftQuery !== filters.query;
+  const chooseCategory = category => {
+    setFilters(previous => ({ ...previous, category, page: 1 }));
+    setCategorySheet(false);
   };
-
-  // Confirmar que encontró el producto ("Ya lo encontré")
-  const handleConfirmGuide = async () => {
-    if (!accessToken || !selectedBranchId || !guideState?.id) {
-      stopGuideTimers();
-      setActiveGuideProduct(null);
-      return;
+  const chooseBranch = id => {
+    if (branchState.selectBranch(id) === false) return false;
+    if (id !== branchId) {
+      setDraftQuery(''); setCategories([]); setCategoryError(false);
+      setFilters({ query: '', category: '', shelfId: null, page: 1 });
     }
-    stopGuideTimers();
-    try {
-      await confirmGuideRequest({
-        branchId: selectedBranchId,
-        requestId: guideState.id,
-        accessToken,
-      });
-    } catch {}
-    setActiveGuideProduct(null);
+    return true;
   };
-
-  // Cancelar la guía
-  const handleCancelGuide = async () => {
-    if (!accessToken || !selectedBranchId || !guideState?.id) {
-      stopGuideTimers();
-      setActiveGuideProduct(null);
-      return;
-    }
-    stopGuideTimers();
-    try {
-      await cancelGuideRequest({
-        branchId: selectedBranchId,
-        requestId: guideState.id,
-        accessToken,
-      });
-    } catch {}
-    setActiveGuideProduct(null);
+  const openMap = product => {
+    go('map', { shelfId: product.shelf_id, branchId },
+      { ...filters, query: draftQuery, branchId });
   };
+  const active = guide.guide;
+  const state = active?.state;
+  const open = guideIsOpen(state);
+  const guideTitle = guide.busy ? 'Consultando guía…' : state?.closing ? 'Apagando la guía…'
+    : open ? 'Guía con luz' : state ? 'Estado de la guía' : 'Preparando la guía';
 
-  const selectedBranch = branches.find((b) => b.id === selectedBranchId);
-
-  return (
-    <ClientScreen go={go} active="search">
-      <Head
-        back="Volver"
-        onBack={back}
-        big
-        title="Buscar"
-        subtitle={
-          selectedBranch?.name
-            ? `Catálogo en ${selectedBranch.name}`
-            : 'Encuentra productos y enciende su luz en repisa'
-        }
-      />
-
-      {/* Barra de búsqueda */}
-      <View style={{ marginTop: 18 }}>
-        <View style={styles.searchBarWrap}>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Buscar por nombre, código o producto…"
-            placeholderTextColor={C.mutedSoft}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            accessibilityLabel="Buscar productos"
-            autoCapitalize="none"
-            returnKeyType="search"
-          />
-          {searchQuery ? (
-            <Pressable
-              onPress={() => setSearchQuery('')}
-              style={styles.clearButton}
-              accessibilityRole="button"
-              accessibilityLabel="Borrar búsqueda"
-            >
-              <Text style={styles.clearButtonText}>✕</Text>
-            </Pressable>
-          ) : null}
-        </View>
+  return <View style={S.page}>
+    <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
+      <View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Volver" onPress={back}
+          style={({ pressed }) => [S.back, pressed && S.pressed]}>
+          <AccountIcon name="back" /><Text style={S.backText}>Volver</Text>
+        </Pressable>
+        <Text accessibilityRole="header" style={S.title}>Buscar</Text>
       </View>
-
-      {/* Categorías (chips horizontales) */}
-      {categories.length > 0 ? (
-        <View style={{ marginTop: 12 }}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoriesScroll}
-          >
-            <Pressable
-              onPress={() => setSelectedCategory('')}
-              style={[
-                styles.categoryChip,
-                !selectedCategory && styles.categoryChipActive,
-              ]}
-              accessibilityRole="button"
-            >
-              <Text
-                style={[
-                  styles.categoryChipText,
-                  !selectedCategory && styles.categoryChipTextActive,
-                ]}
-              >
-                Todas
-              </Text>
-            </Pressable>
-            {categories.map((cat) => (
-              <Pressable
-                key={cat}
-                onPress={() => setSelectedCategory(cat === selectedCategory ? '' : cat)}
-                style={[
-                  styles.categoryChip,
-                  selectedCategory === cat && styles.categoryChipActive,
-                ]}
-                accessibilityRole="button"
-              >
-                <Text
-                  style={[
-                    styles.categoryChipText,
-                    selectedCategory === cat && styles.categoryChipTextActive,
-                  ]}
-                >
-                  {cat}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
-
-      {/* Lista de resultados */}
-      <View style={{ marginTop: 16 }}>
-        {shelfFilter ? (
-          <View style={{ marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontSize: 13, color: C.muted }}>Filtrando por estante seleccionado</Text>
-            <Pressable onPress={() => setShelfFilter(null)}>
-              <Text style={{ color: C.navy, fontSize: 13, fontWeight: '600' }}>Ver todos</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        <SectionLabel>
-          {loadingProducts
-            ? 'Buscando productos…'
-            : debouncedQuery
-            ? `Resultados para "${debouncedQuery}" (${products.length})`
-            : selectedCategory
-            ? `Categoría: ${selectedCategory} (${products.length})`
-            : `Productos en tienda (${products.length})`}
-        </SectionLabel>
-
-        {error ? (
-          <View style={[L.cardSoft, { borderColor: C.danger, borderWidth: 1 }]}>
-            <Text style={[L.cardTitle, { color: C.danger }]}>Error</Text>
-            <Text style={L.cardText}>{error}</Text>
-            <Primary variant="light" onPress={search}>
-              Reintentar
-            </Primary>
-          </View>
-        ) : loadingProducts ? (
-          <View style={[L.cardSoft, styles.centerRow, { paddingVertical: 32 }]}>
-            <ActivityIndicator size="small" color={C.navy} />
-            <Text style={[L.cardText, { marginLeft: 10 }]}>Consultando catálogo…</Text>
-          </View>
-        ) : products.length === 0 ? (
-          <Info
-            title="No encontramos productos"
-            text={
-              debouncedQuery || selectedCategory
-                ? 'Prueba con otra palabra o selecciona una categoría diferente.'
-                : 'Aún no hay productos registrados en esta sucursal.'
-            }
-          />
-        ) : (
-          products.map((p) => {
-            const avail = AVAILABILITY_CONFIG[p.availability] || AVAILABILITY_CONFIG.no_data;
-            const isOutOfStock = p.availability === 'out_of_stock';
-            const priceFormatted = Number(p.sale_price || 0).toLocaleString('es-MX', {
-              style: 'currency',
-              currency: 'MXN',
-            });
-
-            return (
-              <View key={p.id} style={L.cardSoft}>
-                <View style={styles.productHeaderRow}>
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={styles.productName}>{p.name}</Text>
-                    {p.category ? (
-                      <Text style={styles.productCategory}>{p.category}</Text>
-                    ) : null}
-                  </View>
-                  <Text style={styles.productPrice}>{priceFormatted}</Text>
-                </View>
-
-                {/* Ubicación de estante */}
-                <View style={styles.locationRow}>
-                  <Text style={styles.locationText}>
-                    📍 {p.shelf_name || 'Estante'}
-                    {p.location_label ? ` · ${p.location_label}` : ''}
-                  </Text>
-                  {p.shelf_id ? (
-                    <Pressable onPress={() => go('map', { shelfId: p.shelf_id, branchId: selectedBranchId })}
-                      accessibilityRole="button" accessibilityLabel={`Ver en el mapa: ${p.shelf_name || p.name}`}>
-                      <Text style={{ color: C.navy, fontSize: 13, marginLeft: 8 }}>Ver en el mapa</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-
-                {/* Chip de disponibilidad */}
-                <View style={styles.availRow}>
-                  <View style={[styles.availChip, { backgroundColor: avail.bg }]}>
-                    <View style={[styles.availDot, { backgroundColor: avail.color }]} />
-                    <Text style={[styles.availText, { color: avail.color }]}>
-                      {p.availability_label || avail.label}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Acción de Guía Luminosa LED (F-13) */}
-                <View style={{ marginTop: 12 }}>
-                  {p.has_guide && !isOutOfStock ? (
-                    <Pressable
-                      onPress={() => handleStartGuide(p)}
-                      style={({ pressed }) => [
-                        styles.guideButton,
-                        pressed && { opacity: 0.8 },
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Encender luz para ${p.name}`}
-                    >
-                      <Text style={styles.guideButtonText}>💡 Guiar con luz LED</Text>
-                    </Pressable>
-                  ) : isOutOfStock ? (
-                    <Text style={styles.disabledNote}>
-                      Agotado en repisa · Consulta con el personal de la tienda
-                    </Text>
-                  ) : (
-                    <Text style={styles.disabledNote}>
-                      Sin luz asignada · Ubícalo directamente en el estante
-                    </Text>
-                  )}
-                </View>
-              </View>
-            );
-          })
-        )}
-
-        {totalPages > 1 ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, justifyContent: 'center' }}>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
-              <Pressable
-                key={n}
-                onPress={() => setPage(n)}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor: page === n ? C.navy : C.border,
-                  backgroundColor: page === n ? C.navy : C.field,
-                }}
-              >
-                <Text style={{ color: page === n ? '#fff' : C.text, fontSize: 13 }}>{n}</Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
+      <BranchSelector appearance="home" {...branchState} selectBranch={chooseBranch} />
+      {branchError ? <SearchNotice title="No pudimos cargar las tiendas" error
+        onRetry={reloadBranches}>Intenta de nuevo para consultar el catálogo.</SearchNotice> : null}
+      {!branchLoading && !branchError && !branches.length ? <SearchNotice title="No hay tiendas disponibles" /> : null}
+      <View style={S.search}>
+        <SearchIcon name="search" />
+        <TextInput accessibilityLabel="Buscar productos" placeholder="Buscar productos…" placeholderTextColor={C.secondary}
+          autoCapitalize="none" autoCorrect={false} returnKeyType="search" value={draftQuery} onChangeText={setDraftQuery}
+          editable={ready} style={S.input} onSubmitEditing={() => setFilters(previous => ({ ...previous, query: draftQuery, page: 1 }))} />
+        {draftQuery ? <Pressable accessibilityRole="button" accessibilityLabel="Borrar búsqueda"
+          onPress={() => setDraftQuery('')} style={S.iconButton}><SearchIcon name="close" /></Pressable> : null}
       </View>
-
-      {/* Modal / Hoja de Guía Luminosa Activa (MC-5 / F-13) */}
-      <Modal
-        visible={!!activeGuideProduct}
-        animationType="slide"
-        transparent
-        onRequestClose={handleCancelGuide}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.guideIconWrap}>
-              <Text style={{ fontSize: 36 }}>💡</Text>
-            </View>
-
-            <Text style={styles.guideTitle}>
-              {guideLoading ? 'Activando luz…' : 'Siguiendo la luz'}
-            </Text>
-
-            <Text style={styles.guideSubtitle}>
-              {activeGuideProduct?.name || 'Producto'}
-            </Text>
-
-            {guideError ? (
-              <View style={styles.guideErrorBox}>
-                <Text style={styles.guideErrorText}>{guideError}</Text>
-                <View style={{ height: 12 }} />
-                <Primary variant="light" onPress={() => setActiveGuideProduct(null)}>
-                  Cerrar
-                </Primary>
-              </View>
-            ) : guideLoading ? (
-              <View style={[styles.centerRow, { paddingVertical: 20 }]}>
-                <ActivityIndicator size="large" color={C.navy} />
-                <Text style={[L.cardText, { marginLeft: 12 }]}>
-                  Enviando orden al estante…
-                </Text>
-              </View>
-            ) : (
-              <View style={{ width: '100%', alignItems: 'center' }}>
-                <View style={styles.destinationBox}>
-                  <Text style={styles.destinationTitle}>Dirígete a:</Text>
-                  <Text style={styles.destinationShelf}>
-                    {guideState?.shelf_name || activeGuideProduct?.shelf_name || 'Estante asignado'}
-                  </Text>
-                  {guideState?.location_reference || activeGuideProduct?.location_label ? (
-                    <Text style={styles.destinationLocation}>
-                      {guideState?.location_reference || activeGuideProduct?.location_label}
-                    </Text>
-                  ) : null}
-                </View>
-
-                <Text style={styles.guideStatusMessage}>
-                  {guideMessage(guideState)}
-                </Text>
-
-                <View style={styles.countdownRow}>
-                  <Text style={styles.countdownLabel}>Tiempo restante de la luz:</Text>
-                  <Text style={styles.countdownNumber}>{timeLeft} s</Text>
-                </View>
-
-                <View style={{ width: '100%', marginTop: 18, gap: 10 }}>
-                  <Primary onPress={handleConfirmGuide}>
-                    Ya lo encontré
-                  </Primary>
-                  <Primary variant="light" onPress={handleCancelGuide}>
-                    Cancelar guía
-                  </Primary>
-                </View>
-              </View>
-            )}
-          </View>
+      {ready ? <>
+        <CategoryChips categories={categories} selected={filters.category} onSelect={chooseCategory} onMore={() => setCategorySheet(true)} />
+        {filters.category && !categories.slice(0, 4).includes(filters.category) ? <Text style={S.detail}>Categoría: {filters.category}</Text> : null}
+        {categoryError ? <SearchNotice title="No pudimos cargar las categorías" error
+          onRetry={() => setCategoryAttempt(value => value + 1)}>Puedes seguir buscando por nombre.</SearchNotice> : null}
+        {filters.shelfId ? <View style={S.destination}>
+          <Text style={S.detail}>Productos del estante seleccionado</Text>
+          <SearchAction secondary onPress={() => setFilters(previous => ({ ...previous, shelfId: null, page: 1 }))}>Ver todos los estantes</SearchAction>
+        </View> : null}
+        <Text accessibilityRole="header" style={S.section}>{filters.query ? 'Resultados de búsqueda' : 'Productos'}</Text>
+        {error && currentResult ? <SearchNotice title="No pudimos cargar los productos" error onRetry={() => setAttempt(value => value + 1)}>
+          Revisa tu conexión e intenta de nuevo.
+        </SearchNotice> : searching ? <SearchLoading>Buscando productos…</SearchLoading>
+          : result.items.length ? <View style={S.group}>{result.items.map((product, index) => <SearchProductRow
+            key={product.id} product={product} separated={index > 0} onMap={() => openMap(product)} onGuide={() => guide.start(product)} />)}</View>
+            : <SearchNotice title={filters.query || filters.category ? 'Ningún producto coincide' : 'No hay productos para mostrar'}>
+              {filters.query || filters.category ? 'Prueba con otra palabra o cambia la categoría.' : 'No encontramos productos en esta selección.'}
+            </SearchNotice>}
+        {!error && !searching ? <ProductsPager page={filters.page} totalPages={result.total_pages}
+          onPrevious={() => setFilters(previous => ({ ...previous, page: previous.page - 1 }))}
+          onNext={() => setFilters(previous => ({ ...previous, page: previous.page + 1 }))} /> : null}
+      </> : null}
+    </ScrollView>
+    <ClientBottomNav go={go} active="search" appearance="soft" />
+    <CategorySheet visible={categorySheet} categories={categories} selected={filters.category} onSelect={chooseCategory} onClose={() => setCategorySheet(false)} />
+    <ProductSheet visible={!!active} title={guideTitle} onClose={guide.close} busy={guide.busy}>
+      {active ? <>
+        <Text style={S.name}>{active.product.name}</Text>
+        <View style={S.destination}>
+          <Text style={S.detail}>Destino</Text>
+          <Text style={S.name}>{state?.location?.shelfName || active.product.shelf_name || 'Ubicación sin informar'}</Text>
+          {state?.location?.reference || active.product.location_label ? <Text style={S.detail}>{state?.location?.reference || active.product.location_label}</Text> : null}
         </View>
-      </Modal>
-    </ClientScreen>
-  );
+        {guide.busy ? <SearchLoading>Espera un momento…</SearchLoading> : null}
+        {guide.error ? <SearchNotice title="Revisa la guía" error>{guide.error}</SearchNotice> : null}
+        {state ? <Text accessibilityLiveRegion="polite" style={state.reason === 'off_unverified' ? S.errorText : S.detail}>{guideMessage(state)}</Text> : null}
+        {state?.status === 'active' && !state.closing && Number.isFinite(state.remainingSeconds)
+          ? <Text style={S.detail}>Tiempo estimado restante: {state.remainingSeconds} s</Text> : null}
+        {!state && !guide.busy ? <SearchAction onPress={guide.retry}>Reintentar guía</SearchAction> : null}
+        {open ? <>
+          <SearchAction busy={guide.busy} disabled={state.closing} onPress={() => guide.finish(true)}>Ya lo encontré</SearchAction>
+          <SearchAction secondary busy={guide.busy} disabled={state.closing} onPress={() => guide.finish(false)}>Cancelar guía</SearchAction>
+        </> : <SearchAction secondary busy={guide.busy} onPress={guide.close}>Cerrar</SearchAction>}
+      </> : null}
+    </ProductSheet>
+  </View>;
 }
-
-const styles = StyleSheet.create({
-  centerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchBarWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: C.white,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  searchInput: {
-    flex: 1,
-    height: 50,
-    fontSize: 14,
-    color: C.ink,
-  },
-  clearButton: {
-    padding: 8,
-  },
-  clearButtonText: {
-    color: C.muted,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  categoriesScroll: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 4,
-  },
-  categoryChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 14,
-    backgroundColor: C.white,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  categoryChipActive: {
-    backgroundColor: C.navy,
-    borderColor: C.navy,
-  },
-  categoryChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: C.ink,
-  },
-  categoryChipTextActive: {
-    color: C.white,
-  },
-  productHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-  },
-  productName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: C.navy,
-    lineHeight: 20,
-  },
-  productCategory: {
-    fontSize: 11,
-    color: C.muted,
-    marginTop: 2,
-  },
-  productPrice: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: C.ink,
-  },
-  locationRow: {
-    marginTop: 8,
-  },
-  locationText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: C.muted,
-  },
-  availRow: {
-    marginTop: 8,
-    flexDirection: 'row',
-  },
-  availChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
-  },
-  availDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    marginRight: 6,
-  },
-  availText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  guideButton: {
-    backgroundColor: C.navy,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  guideButtonText: {
-    color: C.white,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  disabledNote: {
-    fontSize: 11,
-    color: C.muted,
-    fontStyle: 'italic',
-    paddingVertical: 4,
-  },
-
-  // Modal / Hoja de Guía
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 29, 57, 0.65)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: C.white,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 24,
-    paddingBottom: 36,
-    alignItems: 'center',
-  },
-  guideIconWrap: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: '#FEF3C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  guideTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: C.navy,
-  },
-  guideSubtitle: {
-    fontSize: 14,
-    color: C.muted,
-    marginTop: 2,
-    marginBottom: 14,
-  },
-  destinationBox: {
-    width: '100%',
-    backgroundColor: '#EDF5FA',
-    borderRadius: 16,
-    padding: 14,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  destinationTitle: {
-    fontSize: 11,
-    color: C.muted,
-    textTransform: 'uppercase',
-    fontWeight: '600',
-  },
-  destinationShelf: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: C.navy,
-    marginTop: 2,
-  },
-  destinationLocation: {
-    fontSize: 13,
-    color: C.ink,
-    marginTop: 2,
-  },
-  guideStatusMessage: {
-    fontSize: 13,
-    color: C.ink,
-    textAlign: 'center',
-    marginVertical: 6,
-    fontWeight: '500',
-  },
-  countdownRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
-    marginTop: 8,
-  },
-  countdownLabel: {
-    fontSize: 12,
-    color: C.muted,
-  },
-  countdownNumber: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: C.navy,
-  },
-  guideErrorBox: {
-    width: '100%',
-    backgroundColor: '#FDE8E8',
-    borderRadius: 16,
-    padding: 16,
-    marginTop: 10,
-  },
-  guideErrorText: {
-    color: C.danger,
-    fontSize: 13,
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-});

@@ -91,7 +91,8 @@ test('el catálogo pide siete productos por página con búsqueda, categoría y 
   assert.deepEqual(calls[0], ['token', 'shop-a', { q: 'cafe', category: 'Bebidas', page: 2, pageSize: 7 }]);
   assert.equal(state.loading, false);
   assert.equal(state.error, '');
-  assert.deepEqual(state.items, [{ id: 'p1', name: 'Leche entera', sku: 'SKU-1', active: true, category: 'Lácteos' }]);
+  assert.deepEqual(state.items, [{ id: 'p1', name: 'Leche entera', sku: 'SKU-1', active: true, category: 'Lácteos',
+    shelfId: null, shelfName: '', location: '' }]);
   assert.equal(state.total, 15);
   assert.equal(state.totalPages, 3);
   assert.deepEqual(state.categories, ['Lácteos', 'Bebidas']);
@@ -117,4 +118,17 @@ test('un fallo conserva un mensaje humano y nunca muestra datos como éxito', as
   assert.equal(state.error, 'No pudimos cargar el catálogo.');
   assert.deepEqual(state.items, []);
   assert.equal(state.total, 0);
+});
+
+test('catálogo del personal conserva asociación real de estante y ubicación sin nuevas consultas', async () => {
+  reset();
+  productsResponse.items[0] = { ...productsResponse.items[0], shelf_id: 'shelf-a',
+    shelf_name: 'Refrigerados', location_label: 'Pasillo norte' };
+  const h = harness();
+  h.invoke({ accessToken: 'token', branchId: 'shop-a' });
+  const state = await h.run();
+  assert.equal(state.items[0].shelfId, 'shelf-a');
+  assert.equal(state.items[0].shelfName, 'Refrigerados');
+  assert.equal(state.items[0].location, 'Pasillo norte');
+  assert.equal(calls.length, 1);
 });

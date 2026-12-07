@@ -1,4 +1,4 @@
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import { AccountIcon } from '../../components/account';
 import CloudOffIcon from '../../components/CloudOffIcon';
@@ -11,18 +11,16 @@ import { statusLabel } from './DeviceUI';
 export function RegistrationPage({ go, back, busy, children }) {
   const insets = useSafeInsets();
   return <View style={S.page}>
-    <KeyboardAvoidingView style={S.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
-        <View style={S.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Volver a Equipos" disabled={busy}
-            onPress={back} style={({ pressed }) => [S.back, busy && S.disabled, pressed && S.pressed]}>
-            <AccountIcon name="back" /><Text style={S.backText}>Equipos</Text>
-          </Pressable>
-          <Text accessibilityRole="header" style={S.title}>Agregar equipo</Text>
-        </View>
-        {children}
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
+      <View style={S.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Volver a Equipos" disabled={busy}
+          onPress={back} style={({ pressed }) => [S.back, busy && S.disabled, pressed && S.pressed]}>
+          <AccountIcon name="back" /><Text style={S.backText}>Equipos</Text>
+        </Pressable>
+        <Text accessibilityRole="header" style={S.title}>Agregar equipo</Text>
+      </View>
+      {children}
+    </ScrollView>
     <BottomNav go={go} active="panel" appearance="soft" disabled={busy} />
   </View>;
 }

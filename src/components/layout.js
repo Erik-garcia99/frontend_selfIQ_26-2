@@ -33,7 +33,8 @@ export function BottomNav({ go, active, appearance, disabled = false }) {
   })}</View>;
 }
 
-export function ClientBottomNav({ go, active }) {
+export function ClientBottomNav({ go, active, appearance, disabled = false }) {
+  const soft = appearance === 'soft';
   const tabs = [
     ['home', 'Inicio'],
     ['search', 'Buscar'],
@@ -41,10 +42,14 @@ export function ClientBottomNav({ go, active }) {
     ['purchases', 'Compras'],
     ['profile', 'Perfil'],
   ];
-  return <View style={L.nav}>{tabs.map(([id, label]) =>
-    <Pressable key={id} accessibilityRole="button" accessibilityLabel={label} onPress={() => go?.(id)} style={L.navItem}>
-      <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />
-      <Text style={[L.navText, active === id && L.navTextActive]}>{label}</Text>
+  return <View style={soft ? H.navigation : L.nav}>{tabs.map(([id, label]) =>
+    <Pressable key={id} accessibilityRole="button" accessibilityLabel={label}
+      disabled={disabled} accessibilityState={{ selected: active === id, disabled }}
+      onPress={() => { if (!disabled) go?.(id); }} style={soft ? H.navItem : L.navItem}>
+      {soft ? <View style={[H.navIconWrap, active === id && H.navSelected]}>
+        <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />
+      </View> : <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />}
+      <Text style={soft ? [H.navText, active === id && H.navTextSelected] : [L.navText, active === id && L.navTextActive]}>{label}</Text>
     </Pressable>)}</View>;
 }
 

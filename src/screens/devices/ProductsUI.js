@@ -1,4 +1,4 @@
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import { AccountIcon } from '../../components/account';
 import BranchSwitcher from '../../components/BranchSwitcher';
@@ -56,11 +56,20 @@ export function ProductsSection({ title, count, children }) {
   </View>;
 }
 
-export function ProductRow({ product, separated = false }) {
+export function ProductRow({ product, separated = false, onViewLocation, disabled = false }) {
   return <View style={[P.row, separated && P.separator]}>
     <View style={P.rowBody}>
       <Text style={P.name}>{product.name}</Text>
       <Text style={P.detail}>{product.sku ? `SKU · ${product.sku}` : 'Sin SKU'}</Text>
+      {product.shelfId ? <>
+        <Text style={P.detail}>{product.shelfName || 'Estante asociado'}{product.location ? ` · ${product.location}` : ''}</Text>
+        {onViewLocation ? <Pressable accessibilityRole="button"
+          accessibilityLabel={`Ver ubicación de ${product.name}`} accessibilityState={{ disabled }}
+          disabled={disabled} onPress={() => { if (!disabled) onViewLocation(); }}
+          style={({ pressed }) => [P.locationLink, disabled && S.disabled, pressed && S.pressed]}>
+          <Text style={P.locationText}>Ver ubicación</Text><ArrowUpRight />
+        </Pressable> : null}
+      </> : <Text style={P.detail}>Sin estante asociado</Text>}
     </View>
     <View style={[P.badge, !product.active && P.badgeInactive]}>
       <Text style={[P.badgeText, !product.active && P.badgeInactiveText]}>
@@ -164,14 +173,16 @@ export function ProductSheet({ visible, title, onClose, busy = false, children }
   const insets = useSafeInsets();
   const close = () => { if (!busy) onClose(); };
   return <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-    <Pressable style={S.sheetBackdrop} onPress={close} accessible={false}>
-      <Pressable style={S.sheetPanel} onPress={event => event.stopPropagation()} accessible={false} accessibilityViewIsModal>
-        <ScrollView keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[S.sheetContent, { paddingBottom: 24 + insets.bottom }]}>
-          <Text accessibilityRole="header" style={S.sheetTitle}>{title}</Text>
-          <View style={S.changes}>{children}</View>
-        </ScrollView>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={{ flex: 1 }}>
+      <Pressable style={S.sheetBackdrop} onPress={close} accessible={false}>
+        <Pressable style={S.sheetPanel} onPress={event => event.stopPropagation()} accessible={false} accessibilityViewIsModal>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
+            contentContainerStyle={[S.sheetContent, { paddingBottom: 24 + insets.bottom }]}>
+            <Text accessibilityRole="header" style={S.sheetTitle}>{title}</Text>
+            <View style={S.changes}>{children}</View>
+          </ScrollView>
+        </Pressable>
       </Pressable>
-    </Pressable>
+    </KeyboardAvoidingView>
   </Modal>;
 }

@@ -1,136 +1,53 @@
-import { useState } from 'react';
-import { Text, View } from 'react-native';
-import { ClientScreen, Head, Identity, Info, NavRow, Primary, SectionLabel, TextField } from '../../components/layout';
+import { Pressable, Text, View } from 'react-native';
+import { AccountPage, AccountIdentity, AccountSection, AccountRow, AccountIcon } from '../../components/account';
+import { ClientBottomNav } from '../../components/layout';
 import { useAuth } from '../../context/AuthContext';
-import { changePassword, updateProfile } from '../../services/settingsService';
+import { ProfileForm } from '../settings/ProfileSettingsScreen';
+import { PasswordForm } from '../settings/SecuritySettingsScreen';
+import { accountStyles as S } from '../../theme/account';
 import { APP_NAME, APP_VERSION } from '../../config/appInfo';
 
-export default function CustomerProfileScreen({ go, back }) {
-  const { user, accessToken, signOut, refreshUser } = useAuth();
+// Misma composición y formularios que el personal; solo cambia el adaptador de
+// navegación y las capacidades que ya tenía el cliente.
+const clientPage = { nav: ClientBottomNav, active: 'profile', backRoute: 'profile' };
 
-  const [draft, setDraft] = useState({
-    first_name: user?.first_name || '',
-    last_name: user?.last_name || '',
-    phone_number: user?.phone_number || '',
-  });
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileMessage, setProfileMessage] = useState('');
+export default function CustomerProfileScreen({ go }) {
+  const { user, signOut } = useAuth();
+  return <AccountPage {...clientPage} title="Mi cuenta" go={go}>
+    <AccountIdentity user={user} />
+    <AccountSection title="Tu cuenta">
+      <AccountRow label="Datos personales" icon="person" onPress={() => go('profile-details')} />
+      <AccountRow label="Seguridad y contraseña" icon="lock" onPress={() => go('profile-security')} />
+      <AccountRow label="Privacidad" icon="lock" onPress={() => go('profile-privacy')} last />
+    </AccountSection>
+    <Pressable accessibilityRole="button" accessibilityLabel="Cerrar sesión" onPress={signOut}
+      style={({ pressed }) => [S.logout, pressed && S.pressed]}>
+      <AccountIcon name="logout" danger /><Text style={[S.rowLabel, S.dangerText]}>Cerrar sesión</Text>
+    </Pressable>
+    <Text style={S.version}>{APP_NAME} · v{APP_VERSION}</Text>
+  </AccountPage>;
+}
 
-  const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' });
-  const [savingPassword, setSavingPassword] = useState(false);
-  const [passwordMessage, setPasswordMessage] = useState('');
+export function CustomerDetailsScreen({ go, back }) {
+  const { user, accessToken, refreshUser } = useAuth();
+  return <ProfileForm key={user?.id || 'customer-profile'} user={user} accessToken={accessToken}
+    refreshUser={refreshUser} go={go} editEmail={false} pageProps={{ ...clientPage, onBack: back }} />;
+}
 
-  const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.email || 'Mi cuenta';
+export function CustomerSecurityScreen({ go, back }) {
+  const { user, accessToken } = useAuth();
+  return <PasswordForm key={user?.id || 'customer-password'} accessToken={accessToken}
+    go={go} pageProps={{ ...clientPage, onBack: back }} />;
+}
 
-  const profileChanged =
-    draft.first_name !== (user?.first_name || '') ||
-    draft.last_name !== (user?.last_name || '') ||
-    (draft.phone_number || '') !== (user?.phone_number || '');
-
-  const saveProfile = async () => {
-    setSavingProfile(true);
-    setProfileMessage('');
-    try {
-      await updateProfile(
-        {
-          first_name: draft.first_name,
-          last_name: draft.last_name,
-          phone_number: draft.phone_number || null,
-        },
-        accessToken
-      );
-      await refreshUser();
-      setProfileMessage('Datos actualizados.');
-    } catch (e) {
-      setProfileMessage(e.message || 'No se pudieron guardar los datos.');
-    } finally {
-      setSavingProfile(false);
-    }
-  };
-
-  const passwordValid =
-    passwords.current &&
-    passwords.next.length >= 8 &&
-    passwords.next !== passwords.current &&
-    passwords.next === passwords.confirm;
-
-  const savePassword = async () => {
-    if (!passwordValid) return;
-    setSavingPassword(true);
-    setPasswordMessage('');
-    try {
-      await changePassword(passwords.current, passwords.next, accessToken);
-      setPasswords({ current: '', next: '', confirm: '' });
-      setPasswordMessage('Contraseña actualizada.');
-    } catch (e) {
-      setPasswordMessage(e.message || 'No se pudo cambiar la contraseña.');
-    } finally {
-      setSavingPassword(false);
-    }
-  };
-
-  return (
-    <ClientScreen go={go} active="profile">
-      <Head back="Volver" onBack={back} big title="Perfil" subtitle="Datos de tu cuenta de cliente" />
-      <Identity name={name} detail={`Cliente · ${user?.email || ''}`} />
-
-      <SectionLabel>Mi cuenta</SectionLabel>
-      <TextField
-        label="Nombre"
-        value={draft.first_name}
-        onChangeText={(v) => setDraft({ ...draft, first_name: v })}
-      />
-      <TextField
-        label="Apellido"
-        value={draft.last_name}
-        onChangeText={(v) => setDraft({ ...draft, last_name: v })}
-      />
-      <TextField
-        label="Teléfono"
-        value={draft.phone_number}
-        onChangeText={(v) => setDraft({ ...draft, phone_number: v })}
-        keyboardType="phone-pad"
-      />
-      <TextField label="Correo electrónico" value={user?.email || ''} editable={false} />
-      {profileMessage ? <Info text={profileMessage} /> : null}
-      <Primary loading={savingProfile} disabled={!profileChanged} onPress={saveProfile}>
-        Guardar datos
-      </Primary>
-
-      <SectionLabel>Seguridad</SectionLabel>
-      <TextField
-        label="Contraseña actual"
-        value={passwords.current}
-        onChangeText={(v) => setPasswords({ ...passwords, current: v })}
-        secureTextEntry
-      />
-      <TextField
-        label="Nueva contraseña"
-        value={passwords.next}
-        onChangeText={(v) => setPasswords({ ...passwords, next: v })}
-        secureTextEntry
-      />
-      <TextField
-        label="Confirmar nueva contraseña"
-        value={passwords.confirm}
-        onChangeText={(v) => setPasswords({ ...passwords, confirm: v })}
-        secureTextEntry
-      />
-      {passwordMessage ? <Info text={passwordMessage} /> : null}
-      <Primary loading={savingPassword} disabled={!passwordValid} onPress={savePassword}>
-        Cambiar contraseña
-      </Primary>
-
-      <SectionLabel>Privacidad</SectionLabel>
-      <Info
-        text="Finalidad: gestionar tu cuenta y mostrar tus compras. Datos mínimos: nombre, correo y teléfono opcional. Retención: mientras tu cuenta esté activa. Para solicitar la eliminación o anonimización de tus datos, contacta al personal de la tienda."
-      />
-
-      <View style={{ height: 28 }} />
-      <NavRow label="Cerrar sesión" danger onPress={signOut} />
-      <Text style={{ fontSize: 12, color: '#888', marginTop: 12, textAlign: 'center' }}>
-        {APP_NAME} · v{APP_VERSION}
+export function CustomerPrivacyScreen({ go, back }) {
+  return <AccountPage {...clientPage} title="Privacidad" go={go} back onBack={back}>
+    <View style={S.formGroup}>
+      <Text style={S.detail}>
+        Finalidad: gestionar tu cuenta y mostrar tus compras. Datos mínimos: nombre, correo y teléfono opcional.
+        Retención: mientras tu cuenta esté activa. Para solicitar la eliminación o anonimización de tus datos,
+        contacta al personal de la tienda.
       </Text>
-    </ClientScreen>
-  );
+    </View>
+  </AccountPage>;
 }

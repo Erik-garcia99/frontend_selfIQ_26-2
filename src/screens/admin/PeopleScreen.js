@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Page, Card, Action, Button, Field, Message } from '../../components/ui';
 import { FeedbackDialog } from '../../components/FeedbackDialog';
 import { useAuth } from '../../context/AuthContext';
@@ -10,6 +10,7 @@ import { useAsyncAction } from '../../utils/useAsyncAction';
 import { describeError } from '../../utils/errorMessages';
 import { canApprove, isEmail } from '../../utils/validation';
 import { colors as C } from '../../theme/colors';
+import { useSafeInsets } from '../../components/safeArea';
 
 const SECTIONS = [
   ['employees', 'Empleados'],
@@ -64,6 +65,7 @@ const styles = StyleSheet.create({
 });
 
 export default function PeopleScreen({ go }) {
+  const insets = useSafeInsets();
   const { user, accessToken } = useAuth();
   const d = useDevices();
   const branchId = d.branchId;
@@ -319,8 +321,8 @@ export default function PeopleScreen({ go }) {
     </Text></Card>
 
     <Modal visible={modal === 'form'} transparent animationType="fade" onRequestClose={() => !task.loading && close()}>
-      <View style={styles.layer}>
-        <ScrollView contentContainerStyle={styles.dialog}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={styles.layer}>
+        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none" contentContainerStyle={styles.dialog}>
           <Text style={styles.title}>{editing ? 'Editar registro' : 'Nuevo registro'}</Text>
           {section === 'suppliers' ? <>
             <Field label="Nombre del proveedor" value={form.name} onChangeText={change('name')} />
@@ -372,7 +374,7 @@ export default function PeopleScreen({ go }) {
           </> : null}
           <Button dark={false} disabled={task.loading} onPress={close}>Cerrar</Button>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
 
     <Modal visible={modal === 'purchases'} transparent animationType="fade" onRequestClose={() => !task.loading && close()}>

@@ -12,7 +12,7 @@ export default function ProfileSettingsScreen({ go }) {
   return <ProfileForm key={user?.id || 'profile'} user={user} accessToken={accessToken} refreshUser={refreshUser} go={go} />;
 }
 
-export function ProfileForm({ user, accessToken, refreshUser, go }) {
+export function ProfileForm({ user, accessToken, refreshUser, go, pageProps = {}, editEmail = true }) {
   const [form, setForm] = useState(() => profileValues(user));
   const [errors, setErrors] = useState({});
   const [feedback, setFeedback] = useState(null);
@@ -23,6 +23,7 @@ export function ProfileForm({ user, accessToken, refreshUser, go }) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const update = key => value => {
+    if (saving.current || (key === 'email' && !editEmail)) return;
     setForm(old => ({ ...old, [key]: value }));
     setErrors(old => ({ ...old, [key]: '' }));
     setFeedback(null);
@@ -37,13 +38,15 @@ export function ProfileForm({ user, accessToken, refreshUser, go }) {
     saving.current = true;
     setPending(true);
     try {
-      const result = await task.run(() => updateProfile(profilePayload(form), accessToken));
+      const payload = profilePayload(form);
+      if (!editEmail) delete payload.email;
+      const result = await task.run(() => updateProfile(payload, accessToken));
       if (!mounted.current) return;
       if (!result) {
         setFeedback({ error: true, message: profileSaveError(task.getFailure()) });
         return;
       }
-      setForm(profileValues(result));
+      setForm(profileValues(editEmail ? result : { ...user, ...result }));
       // El guardado ya se confirmó; un fallo al releer la cuenta no lo deshace.
       await refreshUser().catch(() => {});
       if (mounted.current) setFeedback({ message: 'Cambios guardados.' });
@@ -54,7 +57,8 @@ export function ProfileForm({ user, accessToken, refreshUser, go }) {
   };
 
   const busy = pending || task.loading;
-  return <AccountPage title="Datos personales" go={go} back busy={busy}>
+  return <AccountPage {...pageProps} title="Datos personales" go={route => { if (!saving.current) go(route); }} back busy={busy}
+    onBack={pageProps.onBack ? () => { if (!saving.current) pageProps.onBack(); } : undefined}>
     <View style={S.section}>
       <Text accessibilityRole="header" style={S.sectionTitle}>Tu nombre</Text>
       <View style={S.formGroup}>
@@ -67,9 +71,9 @@ export function ProfileForm({ user, accessToken, refreshUser, go }) {
     <View style={S.section}>
       <Text accessibilityRole="header" style={S.sectionTitle}>Contacto</Text>
       <View style={S.formGroup}>
-        <AccountField label="Correo electrónico" value={form.email} onChangeText={update('email')}
-          hint="Si lo cambias, úsalo para entrar a tu cuenta." error={errors.email}
-          editable={!busy} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" />
+        <AccountField label="Correo electrónico" value={form.email} onChangeText={editEmail ? update('email') : undefined}
+          hint={editEmail ? 'Si lo cambias, úsalo para entrar a tu cuenta.' : undefined} error={errors.email}
+          editable={!busy && editEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" />
         <AccountField label="Teléfono (opcional)" value={form.phone_number} onChangeText={update('phone_number')}
           editable={!busy} keyboardType="phone-pad" autoCapitalize="none" autoComplete="tel" />
       </View>

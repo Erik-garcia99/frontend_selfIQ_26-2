@@ -90,6 +90,7 @@ const domProps = props => Object.fromEntries(Object.entries(props)
   .map(([key, value]) => key === 'accessibilityLabel' ? ['aria-label', value] : [key, value]));
 const rn = {
   StyleSheet: { create: styles => styles },
+  KeyboardAvoidingView: ({ children }) => React.createElement('div', null, children),
   ScrollView: ({ children }) => React.createElement('main', null, children),
   Modal: ({ children, visible }) => visible ? React.createElement('div', null, children) : null,
   Pressable: ({ children, style, ...props }) => React.createElement('div', {
@@ -120,8 +121,8 @@ function reset(categories = []) {
 }
 
 // Conserva los useState reales entre renders para ejecutar los callbacks.
-function harness() {
-  const values = [], destinations = [];
+function harness(params) {
+  const values = [], destinations = [], navigation = [];
   let cursor = 0;
   hooks = {
     useState(initial) {
@@ -136,7 +137,9 @@ function harness() {
   try { components = load('ProductsScreen', true); } finally { hooks = null; }
   function render() {
     cursor = 0;
-    return components.ProductsWorkspace({ go: route => destinations.push(route) });
+    return components.ProductsWorkspace({ params, go: (route, nextParams) => {
+      destinations.push(route); navigation.push([route, nextParams]);
+    } });
   }
   function find(predicate) {
     let found;
@@ -172,7 +175,7 @@ function harness() {
     assert.ok(found, `Falta el campo ${label}`);
     return found;
   }
-  return { render, find, button, labelled, field, destinations, values };
+  return { render, find, button, labelled, field, destinations, navigation, values };
 }
 
 test('R7 conserva la ruta products y el marco compartido del personal', () => {
@@ -364,4 +367,39 @@ test('los permisos y el retorno se conservan: sin administración no hay alta ni
   h.labelled('Probar guía con luz').props.onPress();
   assert.deepEqual(h.destinations, ['panel', 'test-product-light']);
   assert.deepEqual(drafts, [{ controlBack: 'products' }]);
+});
+
+test('empleado puede ver ubicación real en mapa sin funciones administrativas y conserva filtros para volver', () => {
+  reset(['Lácteos']);
+  role = 'employee';
+  catalogState = { ...catalogState, total: 21, totalPages: 3, items: [
+    { ...products[0], shelfId: 'shelf-a', shelfName: 'Refrigerados', location: 'Pasillo norte' },
+    products[1],
+  ] };
+  const h = harness();
+  h.field('Buscar productos').props.onChangeText('leche');
+  h.labelled('Lácteos').props.onPress();
+  h.labelled('Página siguiente').props.onPress();
+  const html = renderToStaticMarkup(h.render());
+  assert.match(html, /Refrigerados · Pasillo norte/);
+  assert.match(html, /Sin estante asociado/);
+  assert.doesNotMatch(html, /Nuevo producto|Probar guía con luz/);
+  assert.equal(h.find(node => node.props.accessibilityLabel === 'Ver ubicación de Café molido'), undefined);
+  h.labelled('Ver ubicación de Leche entera').props.onPress();
+  assert.deepEqual(h.navigation.at(-1), ['map-published', {
+    branchId: 'shop-a', shelfId: 'shelf-a', back: 'products',
+    returnParams: { branchId: 'shop-a', search: 'leche', category: 'Lácteos', page: 2 },
+  }]);
+  assert.deepEqual(created, []);
+  const returned = harness(h.navigation.at(-1)[1].returnParams);
+  returned.render();
+  assert.deepEqual(catalogCalls.at(-1), { accessToken: 'test', branchId: 'shop-a', q: 'leche', category: 'Lácteos', page: 2 });
+  assert.equal(returned.field('Buscar productos').props.value, 'leche');
+});
+
+test('volver desde otra sucursal no restaura filtros/página de la anterior', () => {
+  reset();
+  const h = harness({ branchId: 'otra-tienda', search: 'viejo', category: 'Bebidas', page: 4 });
+  h.render();
+  assert.deepEqual(catalogCalls.at(-1), { accessToken: 'test', branchId: 'shop-a', q: '', category: '', page: 1 });
 });
