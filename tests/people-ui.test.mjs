@@ -6,11 +6,13 @@ const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const screen = read('../src/screens/admin/PeopleScreen.js');
 const ui = read('../src/screens/admin/PeopleUI.js');
 const theme = read('../src/theme/people.js');
+const approve = read('../src/screens/admin/ApproveUserScreen.js');
 
 test('Personas usa el marco del rediseño y mantiene su ruta', () => {
   assert.match(screen, /<PeoplePage go=\{go\}/);
   assert.match(ui, /appearance="soft"/);
-  assert.match(ui, /go\('panel'\)/);
+  assert.match(ui, /go\(back\)/);
+  assert.match(ui, /backLabel = 'Tienda'/);
   assert.match(screen, /<PeopleTabs options=\{SECTIONS\}/);
   assert.match(screen, /<PeopleRow/);
 });
@@ -87,6 +89,38 @@ test('del cliente solo se ven sus datos y favoritos, nunca compras', () => {
   assert.equal(screen.includes('Ver compras'), false);
   assert.equal(screen.includes('Compras de'), false);
   assert.equal(screen.includes('customerPurchases'), false);
+});
+
+test('aprobar cuentas tiene su acceso en Personas, solo para quien puede aprobar', () => {
+  assert.match(screen, /getPendingUsers/);
+  assert.match(screen, /section === 'employees' && canApprove\(user\)/);
+  assert.match(screen, /Cuentas por aprobar/);
+  assert.match(screen, /go\('approve', \{ back: 'people' \}\)/);
+  assert.match(screen, /'Consultando…'/);
+  assert.match(screen, /'No pudimos consultar'/);
+  assert.match(approve, /params\?\.back \|\| 'panel'/);
+  assert.match(approve, /Math\.ceil\(pending\.length \/ 5\)/);
+  assert.match(approve, /<PeoplePager page=\{safePage\} pageCount=\{pages\}/);
+  assert.match(approve, /onChange=\{setPage\}/);
+  assert.match(approve, /<PeoplePage \{\.\.\.frame\}>/);
+  assert.match(approve, /backLabel: 'Personas'/);
+  assert.match(approve, /<PeopleRow key=\{item\.id\}/);
+  assert.match(approve, /<PeoplePager page=\{safePage\}/);
+  assert.match(approve, /<PeopleSheet visible=\{Boolean\(selected\)\}/);
+  assert.match(approve, /Reintentar/);
+  assert.equal(approve.includes('components/ui'), false);
+  assert.equal(approve.includes('.slice(0, 8)'), false);
+});
+
+test('las cuentas creadas por gerencia se marcan en revisión y avisan con ámbar', () => {
+  assert.match(screen, /isPending/);
+  assert.match(screen, /badge=\{section === 'employees' && isPending\(item\) \? 'En revisión' : undefined\}/);
+  assert.match(screen, /variant: 'warning', title: 'Cuenta en revisión'/);
+  assert.match(screen, /Falta la aprobación de owner, sudo o RRHH/);
+  assert.match(screen, /tone="warning" title="Cuenta en revisión"/);
+  assert.match(screen, /!isPending\(editing\) && canApprove\(user\)/);
+  assert.match(ui, /P\.noticeWarning/);
+  assert.match(ui, /P\.pendingChip/);
 });
 
 test('alta y baja siguen disponibles y no se inventa una contraseña olvidada', () => {

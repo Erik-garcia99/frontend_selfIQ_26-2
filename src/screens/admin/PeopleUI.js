@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import { AccountIcon } from '../../components/account';
 import { useSafeInsets } from '../../components/safeArea';
@@ -6,22 +6,43 @@ import { peopleStyles as P } from '../../theme/people';
 import { homeTokens as T } from '../../theme/home';
 
 // Marco y controles compartidos por las tres pestañas de Personas.
-export function PeoplePage({ go, busy = false, children }) {
+export function PeoplePage({ go, busy = false, title = 'Personas', back = 'panel', backLabel = 'Tienda', children }) {
   const insets = useSafeInsets();
   return <View style={P.page}>
     <ScrollView style={P.scroll} keyboardShouldPersistTaps="handled"
       contentContainerStyle={[P.content, { paddingBottom: 24 + insets.bottom }]}>
       <View style={P.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver a Tienda" disabled={busy}
-          onPress={() => go('panel')} style={({ pressed }) => [P.back, busy && P.disabled, pressed && P.pressed]}>
-          <AccountIcon name="back" /><Text style={P.backText}>Tienda</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${backLabel}`} disabled={busy}
+          onPress={() => go(back)} style={({ pressed }) => [P.back, busy && P.disabled, pressed && P.pressed]}>
+          <AccountIcon name="back" /><Text style={P.backText}>{backLabel}</Text>
         </Pressable>
-        <Text accessibilityRole="header" style={P.title}>Personas</Text>
+        <Text accessibilityRole="header" style={P.title}>{title}</Text>
       </View>
       {children}
     </ScrollView>
     <BottomNav go={go} active="panel" appearance="soft" disabled={busy} />
   </View>;
+}
+
+// Panel inferior propio de Personas: el límite va en el panel y el contenido
+// se desplaza dentro, con cierre por fondo, botón y tecla Atrás.
+export function PeopleSheet({ visible, title, onClose, busy = false, children }) {
+  const insets = useSafeInsets();
+  const close = () => { if (!busy) onClose(); };
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={{ flex: 1 }}>
+      <Pressable style={P.modalLayer} onPress={close} accessible={false}>
+        <Pressable style={P.modal} onPress={(event) => event.stopPropagation()}
+          accessible={false} accessibilityViewIsModal>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
+            contentContainerStyle={P.modalScroll}>
+            <Text style={P.modalTitle}>{title}</Text>
+            {children}
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </KeyboardAvoidingView>
+  </Modal>;
 }
 
 export function PeopleTabs({ options, value, onChange }) {
@@ -36,9 +57,10 @@ export function PeopleTabs({ options, value, onChange }) {
 
 export function PeopleNotice({ title, tone = 'soft', children }) {
   const error = tone === 'error';
-  return <View style={[P.notice, error && P.noticeError]} accessibilityLiveRegion="polite">
-    {title ? <Text style={[P.noticeTitle, error && P.noticeErrorTitle]}>{title}</Text> : null}
-    {children ? <Text style={[P.noticeText, error && P.noticeErrorText]}>{children}</Text> : null}
+  const warning = tone === 'warning';
+  return <View style={[P.notice, error && P.noticeError, warning && P.noticeWarning]} accessibilityLiveRegion="polite">
+    {title ? <Text style={[P.noticeTitle, error && P.noticeErrorTitle, warning && P.noticeWarningTitle]}>{title}</Text> : null}
+    {children ? <Text style={[P.noticeText, error && P.noticeErrorText, warning && P.noticeWarningText]}>{children}</Text> : null}
   </View>;
 }
 
@@ -51,13 +73,14 @@ export function PeopleAction({ children, onPress, secondary = false, loading = f
   </Pressable>;
 }
 
-export function PeopleRow({ title, detail, inactive = false, onPress }) {
+export function PeopleRow({ title, detail, inactive = false, badge, onPress }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
     style={({ pressed }) => [P.row, pressed && P.pressed]}>
     <View style={P.rowBody}>
       <Text style={P.rowName} numberOfLines={1}>{title}</Text>
       <Text style={P.rowDetail} numberOfLines={1}>{detail}</Text>
     </View>
+    {badge ? <Text style={P.pendingChip}>{badge}</Text> : null}
     {inactive ? <Text style={P.inactive}>Dado de baja</Text> : null}
     <Text style={P.chevron}>›</Text>
   </Pressable>;

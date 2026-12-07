@@ -21,7 +21,7 @@ export function StoreView({ go, user, onGuide }) {
   const insets = useSafeInsets();
   const access = visiblePanelSections(user);
   const hasOrganization = access.operations || access.mapDraft || access.promotions;
-  const hasAdministration = access.editBranch || access.people || access.approve || access.tokens || access.logs || access.branch;
+  const hasAdministration = access.editBranch || access.people || access.tokens || access.logs || access.branch;
   return <View style={S.page}>
     <ScrollView style={S.scroll} contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
       <View style={S.header}>
@@ -46,7 +46,6 @@ export function StoreView({ go, user, onGuide }) {
       {hasAdministration ? <AccountSection title="Administración">
         {access.editBranch ? <AccountRow label="Información de la tienda" icon="store" onPress={() => go('branch-edit')} /> : null}
         {access.people ? <AccountRow label="Personas" detail="Personal, clientes y proveedores" icon="people" onPress={() => go('people')} /> : null}
-        {access.approve ? <AccountRow label="Aprobar cuentas" icon="person" onPress={() => go('approve')} /> : null}
         {access.tokens ? <AccountRow label="Claves de registro" icon="key" onPress={() => go('tokens')} /> : null}
         {access.logs ? <AccountRow label="Historial de cambios" icon="history" onPress={() => go('logs')} last={!access.branch} /> : null}
         {access.branch ? <AccountRow label="Agregar tienda" icon="store" onPress={() => go('branch')} last /> : null}

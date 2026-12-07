@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { FeedbackDialog } from '../../components/FeedbackDialog';
+import { AccountIcon } from '../../components/account';
 import { useAuth } from '../../context/AuthContext';
 import { useDevices } from '../../context/DeviceContext';
 import { peopleService } from '../../services/peopleService';
+import { getPendingUsers } from '../../services/authService';
 import { deviceAdapter } from '../../services/deviceAdapter';
 import { useAsyncAction } from '../../utils/useAsyncAction';
 import { describeError } from '../../utils/errorMessages';
@@ -40,6 +42,7 @@ const ROLE_OPTIONS = [
 ];
 
 const fullName = (item) => `${item.firstName || ''} ${item.lastName || ''}`.trim() || item.email;
+const isPending = (item) => item?.accountStatus === 'pending' || item?.account_status === 'pending';
 // Gerente y gerencia crean, pero no aprueban: su alta queda pendiente.
 const createsPending = (user) => ['manager', 'gerencia'].includes(user?.role?.toLowerCase());
 const dateLabel = (value) => {
@@ -75,6 +78,8 @@ export default function PeopleScreen({ go }) {
   const [productPage, setProductPage] = useState(1);
   const [feedback, setFeedback] = useState(null);
   const [seller, setSeller] = useState(null); // permiso de vender del empleado editado
+  const [pendingCount, setPendingCount] = useState({ loading: true, error: false, value: 0 });
+  const pendingReq = useRef(0);
   const task = useAsyncAction();
 
   const load = useCallback(async () => {
@@ -102,6 +107,23 @@ export default function PeopleScreen({ go }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load, reload]);
+
+  useEffect(() => {
+    if (section !== 'employees' || !canApprove(user)) return undefined;
+    const request = ++pendingReq.current;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPendingCount({ loading: true, error: false, value: 0 });
+    getPendingUsers(accessToken)
+      .then((data) => {
+        if (request === pendingReq.current) {
+          setPendingCount({ loading: false, error: false, value: Array.isArray(data) ? data.length : 0 });
+        }
+      })
+      .catch(() => {
+        if (request === pendingReq.current) setPendingCount({ loading: false, error: true, value: 0 });
+      });
+    return () => { pendingReq.current += 1; };
+  }, [section, accessToken, user, reload]);
 
   const change = (key) => (value) => setForm((previous) => ({ ...previous, [key]: value }));
   const refresh = () => setReload((value) => value + 1);
@@ -210,7 +232,16 @@ export default function PeopleScreen({ go }) {
       return setFeedback({ variant: 'error', ...info, actionLabel: 'Entendido', onClose: () => setFeedback(null) });
     }
     const label = section === 'suppliers' ? saved.name : fullName(saved);
+    const pending = !editing && section === 'employees' && createsPending(user);
     close(); refresh();
+    if (pending) {
+      return setFeedback({
+        variant: 'warning', title: 'Cuenta en revisión',
+        message: `"${label}" quedó registrada. Falta la aprobación de owner, sudo o RRHH.`,
+        hint: 'La persona no podrá iniciar sesión hasta que aprueben o rechacen su cuenta.',
+        actionLabel: 'Entendido', onClose: () => setFeedback(null),
+      });
+    }
     setFeedback({ variant: 'success', title: editing ? 'Cambios guardados' : 'Registro creado',
       message: `${label} quedó guardado.`, actionLabel: 'Entendido', onClose: () => setFeedback(null) });
   }
@@ -339,6 +370,22 @@ export default function PeopleScreen({ go }) {
     <PeopleTabs options={SECTIONS} value={section}
       onChange={(key) => { setSection(key); setModal(null); setEditing(null); setProductQuery(''); }} />
 
+    {section === 'employees' && canApprove(user) ? (
+      <Pressable accessibilityRole="button" accessibilityLabel="Cuentas por aprobar"
+        onPress={() => go('approve', { back: 'people' })}
+        style={({ pressed }) => [P.approvalCard, pressed && P.pressed]}>
+        <View style={P.approvalIcon}><AccountIcon name="people" /></View>
+        <View style={P.rowBody}>
+          <Text style={P.cardTitle}>Cuentas por aprobar</Text>
+          <Text style={P.cardText}>
+            {pendingCount.loading ? 'Consultando…' : pendingCount.error ? 'No pudimos consultar'
+              : `${pendingCount.value} ${pendingCount.value === 1 ? 'cuenta esperando' : 'cuentas esperando'}`}
+          </Text>
+        </View>
+        <Text style={P.chevron}>›</Text>
+      </Pressable>
+    ) : null}
+
     <PeopleNotice>
       {section === 'employees' && 'Aquí das de alta al personal y consultas sus datos. Cada empleado edita su información desde Mi cuenta.'}
       {section === 'customers' && 'Aquí consultas los datos y las compras de los clientes. Sus datos no se editan desde aquí.'}
@@ -363,6 +410,7 @@ export default function PeopleScreen({ go }) {
         ? `${item.contactEmail || 'Sin correo'}`
         : `${item.email || 'Sin correo'}`}
       inactive={!item.active}
+      badge={section === 'employees' && isPending(item) ? 'En revisión' : undefined}
       onPress={() => (section === 'suppliers' && item.active ? openProducts(item) : openForm(item))}
     />)}</View> : null}
 
@@ -384,6 +432,9 @@ export default function PeopleScreen({ go }) {
             <PeopleDetailRow label="Correo" value={editing.email} />
             <PeopleDetailRow label="Teléfono" value={editing.phoneNumber} />
             {section === 'employees' ? <PeopleDetailRow label="Rol" value={editing.role} /> : null}
+            {section === 'employees' && isPending(editing) ? <PeopleNotice tone="warning" title="Cuenta en revisión">
+              Falta la aprobación de owner, sudo o RRHH. La persona todavía no puede iniciar sesión.
+            </PeopleNotice> : null}
             <PeopleNotice>{section === 'employees'
               ? 'Los datos personales los edita cada empleado desde Mi cuenta.'
               : 'Los datos del cliente son solo lectura.'}</PeopleNotice>
@@ -400,7 +451,7 @@ export default function PeopleScreen({ go }) {
               </PeopleAction>
               {seller?.grantedAt ? <Text style={P.saleText}>Otorgado el {dateLabel(seller.grantedAt)}</Text> : null}
             </View> : null}
-            {section === 'employees' && editing.active && canApprove(user) ? <>
+            {section === 'employees' && editing.active && !isPending(editing) && canApprove(user) ? <>
               <PeopleAction secondary onPress={() => setPasswordOpen((value) => !value)}>
                 {passwordOpen ? 'Cerrar cambio de contraseña' : 'Cambiar contraseña'}
               </PeopleAction>
