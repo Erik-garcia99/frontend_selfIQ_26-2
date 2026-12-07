@@ -182,12 +182,12 @@ export function ProductSupplierChoices({ suppliers, selected, onToggle, disabled
   return suppliers.map(supplier => {
     const checked = selected.includes(supplier.id);
     const off = disabled || (supplier.active === false && !checked);
-    return <Pressable key={supplier.id} accessibilityRole="checkbox"
+    return <Pressable key={supplier.id} accessibilityRole="radio"
       accessibilityLabel={supplier.name} accessibilityState={{ checked, disabled: off }}
       disabled={off} onPress={() => onToggle(supplier.id)}
       style={({ pressed }) => [P.choice, checked && P.chipSelected, off && S.disabled, pressed && S.pressed]}>
       <Text style={P.linkText}>{supplier.name}{supplier.active === false ? ' · Inactivo' : ''}</Text>
-      <Text style={P.locationText}>{checked ? 'Seleccionado' : 'Seleccionar'}</Text>
+      <Text style={P.locationText}>{checked ? 'Elegido' : 'Elegir'}</Text>
     </Pressable>;
   });
 }

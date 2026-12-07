@@ -1,28 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { FieldCard, Head, Info, Primary, Screen, SectionLabel, ToggleRow } from '../../components/layout';
-import { Message } from '../../components/ui';
+import { View } from 'react-native';
 import { FeedbackDialog } from '../../components/FeedbackDialog';
-import BranchSwitcher from '../../components/BranchSwitcher';
 import { mexicanTimezones } from '../../config/timezones';
 import { useAuth } from '../../context/AuthContext';
 import { useDevices } from '../../context/DeviceContext';
 import { getBranchDetail, updateBranch } from '../../services/branchService';
-import { colors as C } from '../../theme/colors';
-import { layoutStyles as L } from '../../theme/layout';
 import {
   BUSINESS_CATEGORIES,
   WEEKDAYS,
   evaluateBranchScheduleClient,
   formatOperatingDays,
   isValidTime24,
-  shiftTimeMinutes,
 } from '../../utils/branchStatus';
 import { describeError } from '../../utils/errorMessages';
 import { useAsyncAction } from '../../utils/useAsyncAction';
-
-const OPEN_PRESETS = ['07:00', '08:00', '09:00', '10:00'];
-const CLOSE_PRESETS = ['18:00', '20:00', '21:00', '22:00', '23:00'];
+import { branchStyles as B } from '../../theme/branch';
+import {
+  BranchAction, BranchCard, BranchChoices, BranchField, BranchLoading,
+  BranchNotice, BranchPage, BranchStatus, BranchTimeZone, BranchToggle,
+} from './BranchUI';
 
 function toFormState(data) {
   const hasSchedule = Boolean(data?.opening_time && data?.closing_time);
@@ -47,61 +43,6 @@ function toFormState(data) {
   };
 }
 
-function TimeControl({ label, value, onChange, presets, disabled }) {
-  return (
-    <View style={L.fieldCard}>
-      <Text style={L.fieldCardLabel}>{label} (24 h · HH:MM)</Text>
-      <View style={styles.timeRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Restar 30 minutos a ${label}`}
-          disabled={disabled}
-          onPress={() => onChange(shiftTimeMinutes(value, -30, presets[0]))}
-          style={({ pressed }) => [styles.stepperBtn, pressed && { opacity: 0.75 }]}
-        >
-          <Text style={styles.stepperText}>-30m</Text>
-        </Pressable>
-        <TextInput
-          accessibilityLabel={label}
-          value={value}
-          onChangeText={onChange}
-          editable={!disabled}
-          placeholder="09:00"
-          placeholderTextColor={C.mutedSoft}
-          keyboardType="numbers-and-punctuation"
-          autoCapitalize="none"
-          maxLength={5}
-          style={[L.fieldCardValue, styles.timeInput]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Sumar 30 minutos a ${label}`}
-          disabled={disabled}
-          onPress={() => onChange(shiftTimeMinutes(value, 30, presets[0]))}
-          style={({ pressed }) => [styles.stepperBtn, pressed && { opacity: 0.75 }]}
-        >
-          <Text style={styles.stepperText}>+30m</Text>
-        </Pressable>
-      </View>
-      <View style={styles.chipWrap}>
-        {presets.map((preset) => {
-          const active = value === preset;
-          return (
-            <Pressable
-              key={preset}
-              disabled={disabled}
-              onPress={() => onChange(preset)}
-              style={[styles.chip, active && styles.chipActive]}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>{preset}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
 export default function EditBranchScreen({ go }) {
   const { accessToken } = useAuth();
   const { branchId, reloadBranches } = useDevices();
@@ -122,7 +63,6 @@ function EditBranchForm({ go, branchId, accessToken, reloadBranches }) {
   const [loading, setLoading] = useState(Boolean(branchId && accessToken));
   const [loadError, setLoadError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
-  const [tzOpen, setTzOpen] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const task = useAsyncAction();
 
@@ -159,7 +99,7 @@ function EditBranchForm({ go, branchId, accessToken, reloadBranches }) {
     if (!form || task.loading) return;
     const exists = form.operating_days.includes(dayId);
     if (exists && form.operating_days.length === 1) {
-      return task.setError('Debe quedar al menos un día de atención seleccionado.');
+      return task.setError('Debe quedar al menos un día abierto.');
     }
     task.setError('');
     const next = exists
@@ -179,6 +119,20 @@ function EditBranchForm({ go, branchId, accessToken, reloadBranches }) {
     });
   }, [form]);
 
+  const scheduleStatus = useMemo(() => {
+    if (!form || !liveSchedule) return null;
+    if (liveSchedule.status === 'temporarily_closed') {
+      return { state: 'warning', text: 'Cerrada temporalmente', detail: 'La tienda está marcada como cerrada.' };
+    }
+    if (liveSchedule.isOpen === null) {
+      return { state: 'neutral', text: 'Sin horario definido', detail: 'Escribe la apertura y el cierre para mostrar el estado de la tienda.' };
+    }
+    const detail = `${form.opening_time} a ${form.closing_time} · ${formatOperatingDays(form.operating_days)}`;
+    return liveSchedule.isOpen
+      ? { state: 'open', text: 'Abierta ahora', detail }
+      : { state: 'closed', text: 'Cerrada ahora', detail };
+  }, [form, liveSchedule]);
+
   const currentTimezone = form?.timezone;
   const timezoneOptions = useMemo(() => {
     if (!currentTimezone) return mexicanTimezones;
@@ -191,17 +145,17 @@ function EditBranchForm({ go, branchId, accessToken, reloadBranches }) {
     task.setError('');
     if (form.name.trim().length < 2) return task.setError('Escribe un nombre de al menos 2 caracteres.');
     if (form.address.trim().length < 5) return task.setError('Escribe una dirección válida (mínimo 5 caracteres).');
-    if (!form.category.trim()) return task.setError('Indica el rubro o giro de la tienda.');
+    if (!form.category.trim()) return task.setError('Indica el rubro de la tienda.');
 
     if (form.scheduleEnabled) {
       if (!isValidTime24(form.opening_time) || !isValidTime24(form.closing_time)) {
-        return task.setError('Usa formato de 24 horas HH:MM para apertura y cierre (ej. 09:00 y 21:00).');
+        return task.setError('Escribe las horas como 09:00 y 21:00.');
       }
       if (form.opening_time.trim() === form.closing_time.trim()) {
-        return task.setError('La hora de apertura y la de cierre no pueden ser iguales.');
+        return task.setError('La apertura y el cierre deben ser distintos.');
       }
       if (!form.operating_days.length) {
-        return task.setError('Selecciona al menos un día de operación.');
+        return task.setError('Elige al menos un día abierto.');
       }
     }
 
@@ -209,14 +163,14 @@ function EditBranchForm({ go, branchId, accessToken, reloadBranches }) {
     if (form.max_capacity_people.trim()) {
       const parsedCap = Number(form.max_capacity_people.trim());
       if (!Number.isInteger(parsedCap) || parsedCap < 1 || parsedCap > 100000) {
-        return task.setError('La capacidad máxima debe ser un número entero entre 1 y 100,000.');
+        return task.setError('La capacidad debe ser un número entero entre 1 y 100,000.');
       }
       maxCap = parsedCap;
     }
 
     const nearPct = Number(form.occupancy_near_pct.trim() || '80');
     if (!Number.isFinite(nearPct) || nearPct < 10 || nearPct > 99) {
-      return task.setError('El umbral de afluencia alta debe estar entre 10% y 99%.');
+      return task.setError('El aviso de afluencia debe estar entre 10% y 99%.');
     }
 
     const payload = {
@@ -255,230 +209,74 @@ function EditBranchForm({ go, branchId, accessToken, reloadBranches }) {
   const busy = loading || task.loading;
 
   return (
-    <Screen go={go} active="panel">
-      <Head
-        title="Información de la tienda"
-        back="Panel"
-        onBack={() => go('panel')}
-        subtitle={branchCode ? `Código ${branchCode} · Datos generales, horario y aforo` : 'Edita datos generales, horario y zona horaria'}
-      />
-
-      <View style={{ marginBottom: 14, alignItems: 'flex-start' }}>
-        <BranchSwitcher />
-      </View>
-
+    <BranchPage go={go} busy={busy} caption={branchCode ? `Código ${branchCode}` : undefined}>
       {!branchId ? (
-        <Info title="Sin sucursal">No hay una sucursal seleccionada para editar.</Info>
+        <BranchNotice title="Sin sucursal">No hay una sucursal seleccionada para editar.</BranchNotice>
       ) : loading ? (
-        <View style={[L.cardSoft, styles.centerRow]}>
-          <ActivityIndicator size="small" color={C.navy} />
-          <Text style={[L.cardText, { marginLeft: 10 }]}>Cargando información de la tienda…</Text>
-        </View>
+        <BranchLoading>Cargando información de la tienda…</BranchLoading>
       ) : loadError ? (
-        <View style={L.cardSoft}>
-          <Text style={[L.cardTitle, { color: C.dangerText }]}>No pudimos cargar la tienda</Text>
-          <Text style={L.cardText}>{loadError}</Text>
-          <Primary variant="light" onPress={retryLoad}>Reintentar</Primary>
-        </View>
+        <>
+          <BranchNotice title="No pudimos cargar la tienda">{loadError}</BranchNotice>
+          <BranchAction secondary onPress={retryLoad}>Reintentar</BranchAction>
+        </>
       ) : form ? (
         <>
-          {liveSchedule ? (
-            <View style={[
-              L.cardSoft,
-              liveSchedule.isOpen === false ? styles.bannerClosed : liveSchedule.isOpen === true ? styles.bannerOpen : null,
-            ]}>
-              <View style={styles.bannerHeader}>
-                <Text style={L.cardTitle}>Estado actual por horario</Text>
-                <View style={[
-                  styles.statusBadge,
-                  liveSchedule.isOpen === false ? styles.badgeClosed : liveSchedule.isOpen === true ? styles.badgeOpen : styles.badgeNeutral,
-                ]}>
-                  <Text style={styles.badgeText}>
-                    {liveSchedule.isOpen === false ? 'Offline · Cerrado' : liveSchedule.isOpen === true ? 'Online · Abierto' : 'Sin horario'}
-                  </Text>
+          {scheduleStatus ? <BranchStatus {...scheduleStatus} /> : null}
+
+          <BranchCard title="Datos de la tienda">
+            <BranchField label="Nombre" value={form.name} onChangeText={update('name')}
+              placeholder="Ej. Sucursal Centro" disabled={busy} />
+            <BranchField label="Dirección" value={form.address} onChangeText={update('address')}
+              placeholder="Calle, número y colonia" disabled={busy} />
+            <BranchField label="Rubro" value={form.category} onChangeText={update('category')}
+              placeholder="Ej. Abarrotes, Farmacia" disabled={busy} />
+            <BranchChoices options={BUSINESS_CATEGORIES} label="Rubros sugeridos" disabled={busy}
+              isSelected={(cat) => form.category.trim().toLowerCase() === cat.toLowerCase()}
+              onSelect={(cat) => update('category')(cat)} />
+            <BranchField label="Teléfono (opcional)" value={form.phone} onChangeText={update('phone')}
+              placeholder="Ej. 664 123 4567" keyboardType="phone-pad" autoCapitalize="none" disabled={busy} />
+            <BranchField label="Descripción o servicios (opcional)" value={form.description}
+              onChangeText={update('description')} placeholder="Ej. Pagos con tarjeta, envíos a domicilio"
+              multiline disabled={busy} />
+          </BranchCard>
+
+          <BranchCard title="Horario" hint="Así se muestra la tienda a clientes y personal.">
+            <BranchToggle label="Cerrar tienda temporalmente" value={form.is_temporarily_closed}
+              onValueChange={update('is_temporarily_closed')} disabled={busy} />
+            <BranchToggle label="Abrir según un horario" value={form.scheduleEnabled}
+              onValueChange={update('scheduleEnabled')} disabled={busy} />
+            {form.scheduleEnabled ? (
+              <>
+                <View style={B.inputRow}>
+                  <BranchField label="Abre" value={form.opening_time} onChangeText={update('opening_time')}
+                    placeholder="09:00" keyboardType="numbers-and-punctuation" autoCapitalize="none"
+                    style={B.timeField} disabled={busy} />
+                  <BranchField label="Cierra" value={form.closing_time} onChangeText={update('closing_time')}
+                    placeholder="21:00" keyboardType="numbers-and-punctuation" autoCapitalize="none"
+                    style={B.timeField} disabled={busy} />
                 </View>
-              </View>
-              <Text style={L.cardText}>
-                {liveSchedule.label}
-                {form.scheduleEnabled ? ` · ${form.opening_time} a ${form.closing_time} (${formatOperatingDays(form.operating_days)})` : ''}
-              </Text>
-            </View>
-          ) : null}
-
-          <SectionLabel>Datos generales</SectionLabel>
-          <FieldCard
-            label="Nombre de la tienda"
-            value={form.name}
-            onChangeText={update('name')}
-            editable={!busy}
-            placeholder="Ej. Sucursal Centro"
-          />
-          <FieldCard
-            label="Dirección"
-            value={form.address}
-            onChangeText={update('address')}
-            editable={!busy}
-            placeholder="Calle, número y colonia"
-          />
-          <View style={L.fieldCard}>
-            <Text style={L.fieldCardLabel}>Rubro del negocio</Text>
-            <TextInput
-              accessibilityLabel="Rubro del negocio"
-              value={form.category}
-              onChangeText={update('category')}
-              editable={!busy}
-              placeholder="Ej. Abarrotes, Farmacia, Electrónica"
-              placeholderTextColor={C.mutedSoft}
-              style={L.fieldCardValue}
-            />
-            <View style={styles.chipWrap}>
-              {BUSINESS_CATEGORIES.map((cat) => {
-                const active = form.category.trim().toLowerCase() === cat.toLowerCase();
-                return (
-                  <Pressable
-                    key={cat}
-                    disabled={busy}
-                    onPress={() => update('category')(cat)}
-                    style={[styles.chip, active && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <FieldCard
-            label="Teléfono de contacto (opcional)"
-            value={form.phone}
-            onChangeText={update('phone')}
-            editable={!busy}
-            placeholder="Ej. 664 123 4567"
-            keyboardType="phone-pad"
-            autoCapitalize="none"
-          />
-          <FieldCard
-            label="Descripción o servicios (opcional)"
-            value={form.description}
-            onChangeText={update('description')}
-            editable={!busy}
-            placeholder="Ej. Pagos con tarjeta, envíos a domicilio"
-          />
-
-          <SectionLabel>Horario y zona horaria</SectionLabel>
-          <View style={L.fieldCard}>
-            <Text style={L.fieldCardLabel}>Zona horaria</Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() => setTzOpen((open) => !open)}
-              style={styles.tzTrigger}
-            >
-              <Text style={L.fieldCardValue}>
-                {timezoneOptions.find((z) => z.value === form.timezone)?.label || form.timezone}
-              </Text>
-              <Text style={styles.tzChevron}>{tzOpen ? '⌃' : '⌄'}</Text>
-            </Pressable>
-            {tzOpen ? (
-              <View style={styles.tzList}>
-                {timezoneOptions.map((zone) => {
-                  const selected = zone.value === form.timezone;
-                  return (
-                    <Pressable
-                      key={zone.value}
-                      onPress={() => { update('timezone')(zone.value); setTzOpen(false); }}
-                      style={[styles.tzOption, selected && styles.tzOptionSelected]}
-                    >
-                      <Text style={[styles.tzOptionText, selected && styles.tzOptionTextSelected]}>
-                        {zone.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                <BranchChoices options={WEEKDAYS} label="Días en que abre" disabled={busy}
+                  isSelected={(day) => form.operating_days.includes(day.id)}
+                  onSelect={(day) => toggleDay(day.id)} />
+              </>
             ) : null}
+            <BranchTimeZone value={form.timezone} options={timezoneOptions}
+              onChange={update('timezone')} disabled={busy} />
+          </BranchCard>
+
+          <BranchCard title="Aforo">
+            <BranchField label="Capacidad máxima de personas (opcional)" value={form.max_capacity_people}
+              onChangeText={update('max_capacity_people')} placeholder="Ej. 50"
+              keyboardType="number-pad" autoCapitalize="none" disabled={busy} />
+            <BranchField label="Aviso de afluencia alta (%)" value={form.occupancy_near_pct}
+              onChangeText={update('occupancy_near_pct')} placeholder="80"
+              keyboardType="number-pad" autoCapitalize="none" disabled={busy} />
+          </BranchCard>
+
+          <View style={B.footer}>
+            {task.error ? <BranchNotice tone="error" title="Revisa estos datos">{task.error}</BranchNotice> : null}
+            <BranchAction loading={task.loading} onPress={submit}>Guardar cambios</BranchAction>
           </View>
-
-          <ToggleRow
-            label="Cerrar tienda temporalmente (Offline)"
-            value={form.is_temporarily_closed}
-            onValueChange={update('is_temporarily_closed')}
-            disabled={busy}
-          />
-          <ToggleRow
-            label="Usar horario de apertura y cierre"
-            value={form.scheduleEnabled}
-            onValueChange={update('scheduleEnabled')}
-            disabled={busy}
-          />
-
-          {form.scheduleEnabled ? (
-            <>
-              <TimeControl
-                label="Hora de apertura"
-                value={form.opening_time}
-                onChange={update('opening_time')}
-                presets={OPEN_PRESETS}
-                disabled={busy}
-              />
-              <TimeControl
-                label="Hora de cierre"
-                value={form.closing_time}
-                onChange={update('closing_time')}
-                presets={CLOSE_PRESETS}
-                disabled={busy}
-              />
-              <View style={L.fieldCard}>
-                <Text style={L.fieldCardLabel}>Días que abre la tienda</Text>
-                <View style={styles.chipWrap}>
-                  {WEEKDAYS.map((day) => {
-                    const active = form.operating_days.includes(day.id);
-                    return (
-                      <Pressable
-                        key={day.id}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        disabled={busy}
-                        onPress={() => toggleDay(day.id)}
-                        style={[styles.dayChip, active && styles.chipActive]}
-                      >
-                        <Text style={[styles.chipText, active && styles.chipTextActive]}>{day.short}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            </>
-          ) : (
-            <Info>
-              Sin horario definido, la tienda solo aparecerá Offline si activas el cierre temporal o si su gateway está desconectado.
-            </Info>
-          )}
-
-          <SectionLabel>Aforo y capacidad</SectionLabel>
-          <FieldCard
-            label="Capacidad máxima de personas (opcional)"
-            value={form.max_capacity_people}
-            onChangeText={update('max_capacity_people')}
-            editable={!busy}
-            placeholder="Ej. 50"
-            keyboardType="number-pad"
-            autoCapitalize="none"
-          />
-          <FieldCard
-            label="Aviso de afluencia alta (% de capacidad)"
-            value={form.occupancy_near_pct}
-            onChangeText={update('occupancy_near_pct')}
-            editable={!busy}
-            placeholder="80"
-            keyboardType="number-pad"
-            autoCapitalize="none"
-          />
-
-          <Message error={task.error} />
-          <Primary tall loading={task.loading} onPress={submit}>
-            Guardar información de la tienda
-          </Primary>
         </>
       ) : null}
 
@@ -492,58 +290,6 @@ function EditBranchForm({ go, branchId, accessToken, reloadBranches }) {
         actionLabel={feedback?.actionLabel}
         onClose={feedback?.onClose}
       />
-    </Screen>
+    </BranchPage>
   );
 }
-
-const styles = StyleSheet.create({
-  centerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 22 },
-  bannerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  bannerOpen: { backgroundColor: '#EAF8EE', borderColor: '#1B873F', borderWidth: 1 },
-  bannerClosed: { backgroundColor: '#FDE8E8', borderColor: '#EF3340', borderWidth: 1 },
-  statusBadge: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeOpen: { backgroundColor: '#1B873F' },
-  badgeClosed: { backgroundColor: '#EF3340' },
-  badgeNeutral: { backgroundColor: C.muted },
-  badgeText: { color: C.white, fontSize: 11, fontWeight: '700' },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: C.bg,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  dayChip: {
-    minWidth: 44,
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 14,
-    backgroundColor: C.bg,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  chipActive: { backgroundColor: C.navy, borderColor: C.navy },
-  chipText: { fontSize: 12, fontWeight: '600', color: C.ink },
-  chipTextActive: { color: C.white },
-  timeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
-  timeInput: { flex: 1, textAlign: 'center', paddingVertical: 6, borderRadius: 10, backgroundColor: C.bg },
-  stepperBtn: {
-    backgroundColor: C.bg,
-    borderColor: C.border,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  stepperText: { color: C.navy, fontSize: 12, fontWeight: '700' },
-  tzTrigger: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4 },
-  tzChevron: { fontSize: 16, color: C.muted },
-  tzList: { marginTop: 10, gap: 6 },
-  tzOption: { paddingVertical: 9, paddingHorizontal: 10, borderRadius: 10, backgroundColor: C.bg },
-  tzOptionSelected: { backgroundColor: '#8BC9ED' },
-  tzOptionText: { fontSize: 13, color: C.ink },
-  tzOptionTextSelected: { color: C.navy, fontWeight: '700' },
-});

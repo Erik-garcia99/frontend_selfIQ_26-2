@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Page, Card, Action, Button, Field, Message } from '../../components/ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { FeedbackDialog } from '../../components/FeedbackDialog';
 import { useAuth } from '../../context/AuthContext';
 import { useDevices } from '../../context/DeviceContext';
@@ -9,8 +8,14 @@ import { deviceAdapter } from '../../services/deviceAdapter';
 import { useAsyncAction } from '../../utils/useAsyncAction';
 import { describeError } from '../../utils/errorMessages';
 import { canApprove, isEmail } from '../../utils/validation';
-import { colors as C } from '../../theme/colors';
 import { useSafeInsets } from '../../components/safeArea';
+import { peopleStyles as P } from '../../theme/people';
+import {
+  PeopleAction, PeopleChoices, PeopleDetailRow, PeopleField, PeopleNotice,
+  PeoplePage, PeopleRow, PeopleTabs, ProductSection, ProductToggleRow, PeopleSearch, PeoplePager,
+} from './PeopleUI';
+
+const PRODUCT_PAGE_SIZE = 5;
 
 const SECTIONS = [
   ['employees', 'Empleados'],
@@ -37,32 +42,11 @@ const ROLE_OPTIONS = [
 const fullName = (item) => `${item.firstName || ''} ${item.lastName || ''}`.trim() || item.email;
 // Gerente y gerencia crean, pero no aprueban: su alta queda pendiente.
 const createsPending = (user) => ['manager', 'gerencia'].includes(user?.role?.toLowerCase());
-const money = (value) => `$${Number(value || 0).toFixed(2)}`;
 const dateLabel = (value) => {
   if (!value) return '—';
   try { return new Date(value).toLocaleString(); } catch { return String(value); }
 };
-
-const styles = StyleSheet.create({
-  tabs: { flexDirection: 'row', gap: 8, marginBottom: 16 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: C.border },
-  tabOn: { backgroundColor: C.navy, borderColor: C.navy },
-  tabText: { color: C.text, fontWeight: '600' },
-  tabTextOn: { color: C.white },
-  layer: { flex: 1, backgroundColor: 'rgba(0,0,0,.45)', justifyContent: 'center', padding: 20 },
-  dialog: { backgroundColor: C.white, borderRadius: 20, padding: 20, maxHeight: '88%' },
-  title: { fontSize: 18, fontWeight: '700', color: C.navy, marginBottom: 12 },
-  row: { paddingVertical: 10, borderBottomWidth: 1, borderColor: C.border },
-  muted: { color: C.muted, marginTop: 3 },
-  linkRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
-  roles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 4 },
-  role: { paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.border },
-  roleOn: { backgroundColor: C.navy, borderColor: C.navy },
-  roleText: { color: C.text, fontWeight: '600' },
-  roleTextOn: { color: C.white },
-  sellerBox: { borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 12, marginTop: 8, marginBottom: 4 },
-  permissionTitle: { color: C.navy, fontWeight: '700', marginBottom: 4 },
-});
+const normalize = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export default function PeopleScreen({ go }) {
   const insets = useSafeInsets();
@@ -80,8 +64,15 @@ export default function PeopleScreen({ go }) {
   const [modal, setModal] = useState(null); // 'form' | 'purchases' | 'products'
   const [confirming, setConfirming] = useState(false);
   const [formError, setFormError] = useState('');
-  const [purchases, setPurchases] = useState([]);
+  const [favorites, setFavorites] = useState({ items: [], page: 1, totalPages: 1, loading: false, error: false });
+  const favoritesReq = useRef(0);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [links, setLinks] = useState([]);
+  const [productQuery, setProductQuery] = useState('');
+  const [productPage, setProductPage] = useState(1);
   const [feedback, setFeedback] = useState(null);
   const [seller, setSeller] = useState(null); // permiso de vender del empleado editado
   const task = useAsyncAction();
@@ -115,8 +106,11 @@ export default function PeopleScreen({ go }) {
   const change = (key) => (value) => setForm((previous) => ({ ...previous, [key]: value }));
   const refresh = () => setReload((value) => value + 1);
   const close = () => {
+    favoritesReq.current += 1;
     setModal(null); setEditing(null); setForm(EMPTY_FORM);
-    setConfirming(false); setFormError(''); task.setError(''); setSeller(null);
+    setConfirming(false); setFormError(''); setProductQuery(''); setProductPage(1); task.setError(''); setSeller(null);
+    setFavorites({ items: [], page: 1, totalPages: 1, loading: false, error: false });
+    setPasswordOpen(false); setNewPassword(''); setConfirmPassword(''); setPasswordError('');
   };
 
   async function loadSeller(item) {
@@ -136,7 +130,29 @@ export default function PeopleScreen({ go }) {
     }
   }
 
+  async function loadCustomerFavorites(userId, page = 1) {
+    const request = ++favoritesReq.current;
+    setFavorites({ items: [], page, totalPages: 1, loading: true, error: false });
+    try {
+      const data = await peopleService.customerFavorites({ branchId, accessToken, userId, page, pageSize: 5 });
+      if (request !== favoritesReq.current) return;
+      setFavorites({
+        items: Array.isArray(data?.items) ? data.items : [],
+        page,
+        totalPages: Math.max(1, Number(data?.total_pages) || 1),
+        loading: false,
+        error: false,
+      });
+    } catch {
+      if (request !== favoritesReq.current) return;
+      setFavorites({ items: [], page, totalPages: 1, loading: false, error: true });
+    }
+  }
+
   async function openForm(item = null) {
+    favoritesReq.current += 1;
+    setFavorites({ items: [], page: 1, totalPages: 1, loading: false, error: false });
+    setPasswordOpen(false); setNewPassword(''); setConfirmPassword(''); setPasswordError('');
     setEditing(item);
     setConfirming(false); setFormError(''); task.setError('');
     if (section === 'suppliers') {
@@ -148,10 +164,13 @@ export default function PeopleScreen({ go }) {
         role: item?.role || 'employee' });
     }
     setModal('form');
+    if (section === 'customers' && item?.id) await loadCustomerFavorites(item.id);
     await loadSeller(item);
   }
 
   async function save() {
+    // Empleados y clientes se consultan: sus datos los edita cada persona.
+    if (editing && section !== 'suppliers') return;
     if (section === 'suppliers') {
       if (!form.name.trim()) return setFormError('Escribe el nombre del proveedor.');
     } else {
@@ -239,14 +258,29 @@ export default function PeopleScreen({ go }) {
     });
   }
 
-  async function openPurchases(item) {
-    setEditing(item); setModal('purchases'); setPurchases([]); setError('');
-    const result = await task.run(() => peopleService.customerPurchases({ branchId, accessToken, userId: item.id }));
-    if (result) setPurchases(Array.isArray(result.items) ? result.items : []);
+  async function resetPassword() {
+    if (!editing?.id || !canApprove(user)) return;
+    if (newPassword.length < 8) return setPasswordError('La contraseña debe tener al menos 8 caracteres.');
+    if (newPassword !== confirmPassword) return setPasswordError('Las contraseñas no coinciden.');
+    setPasswordError('');
+    const result = await task.run(() => peopleService.resetEmployeePassword({
+      branchId, accessToken, userId: editing.id, newPassword,
+    }));
+    if (!result) {
+      const info = describeError(task.getFailure());
+      task.setError('');
+      return setFeedback({ variant: 'error', ...info, actionLabel: 'Entendido', onClose: () => setFeedback(null) });
+    }
+    setPasswordOpen(false); setNewPassword(''); setConfirmPassword('');
+    setFeedback({
+      variant: 'success', title: 'Contraseña actualizada',
+      message: `${fullName(editing)} deberá iniciar sesión de nuevo.`,
+      actionLabel: 'Entendido', onClose: () => setFeedback(null),
+    });
   }
 
   async function openProducts(item) {
-    setEditing(item); setModal('products'); setLinks([]); setError('');
+    setEditing(item); setModal('products'); setLinks([]); setProductQuery(''); setProductPage(1); setError('');
     const result = await task.run(async () => {
       const [current, catalog] = await Promise.all([
         peopleService.supplierProducts({ branchId, accessToken, supplierId: item.id }),
@@ -263,6 +297,11 @@ export default function PeopleScreen({ go }) {
       isPreferred: Boolean(linked.get(product.id)?.isPreferred),
       associated: linked.has(product.id),
     })));
+  }
+
+  function toggleLink(productId) {
+    setLinks((previous) => previous.map((row) => row.productId === productId
+      ? { ...row, associated: !row.associated } : row));
   }
 
   async function saveProducts() {
@@ -284,143 +323,210 @@ export default function PeopleScreen({ go }) {
       actionLabel: 'Entendido', onClose: () => setFeedback(null) });
   }
 
-  return <Page title="Personas" go={go} back="panel" active="panel" busy={task.loading}>
-    <View style={styles.tabs}>
-      {SECTIONS.map(([key, label]) => <Pressable accessibilityRole="button" key={key}
-        onPress={() => { setSection(key); setModal(null); setEditing(null); }}
-        style={[styles.tab, section === key && styles.tabOn]}>
-        <Text style={[styles.tabText, section === key && styles.tabTextOn]}>{label}</Text>
-      </Pressable>)}
+  const query = normalize(productQuery);
+  const matches = (row) => normalize(`${row.name || ''} ${row.sku || ''}`).includes(query);
+  const associatedLinks = links.filter((row) => row.associated && matches(row));
+  const otherLinks = links.filter((row) => !row.associated && matches(row));
+  const visibleLinks = [...associatedLinks, ...otherLinks];
+  const pageCount = Math.max(1, Math.ceil(visibleLinks.length / PRODUCT_PAGE_SIZE));
+  const safePage = Math.min(productPage, pageCount);
+  const pageLinks = visibleLinks.slice((safePage - 1) * PRODUCT_PAGE_SIZE, safePage * PRODUCT_PAGE_SIZE);
+  const pageAssociated = pageLinks.filter((row) => row.associated);
+  const pageOther = pageLinks.filter((row) => !row.associated);
+  const readOnly = Boolean(editing && section !== 'suppliers');
+
+  return <PeoplePage go={go} busy={task.loading}>
+    <PeopleTabs options={SECTIONS} value={section}
+      onChange={(key) => { setSection(key); setModal(null); setEditing(null); setProductQuery(''); }} />
+
+    <PeopleNotice>
+      {section === 'employees' && 'Aquí das de alta al personal y consultas sus datos. Cada empleado edita su información desde Mi cuenta.'}
+      {section === 'customers' && 'Aquí consultas los datos y las compras de los clientes. Sus datos no se editan desde aquí.'}
+      {section === 'suppliers' && 'Aquí administras a los proveedores y los productos que suministran.'}
+    </PeopleNotice>
+
+    <View style={P.footer}>
+      <PeopleAction secondary onPress={() => openForm()}>
+        {`+ Nuevo ${section === 'employees' ? 'empleado' : section === 'customers' ? 'cliente' : 'proveedor'}`}
+      </PeopleAction>
+      <PeopleAction secondary onPress={() => { setIncludeInactive((value) => !value); refresh(); }}>
+        {includeInactive ? 'Ver solo activos' : 'Ver también dados de baja'}
+      </PeopleAction>
     </View>
 
-    <Card>
-      <Text style={{ lineHeight: 21 }}>
-        {section === 'employees' && 'Aquí das de alta al personal de esta sucursal y lo das de baja cuando ya no trabaje aquí.'}
-        {section === 'customers' && 'Aquí administras los clientes de la empresa. Puedes consultar sus compras, pero no cambiar el inventario.'}
-        {section === 'suppliers' && 'Aquí administras los proveedores y los productos que suministran.'}
-      </Text>
-    </Card>
-
-    <Button onPress={() => openForm()} dark={false}>+ Nuevo {section === 'employees' ? 'empleado' : section === 'customers' ? 'cliente' : 'proveedor'}</Button>
-    <Button dark={false} onPress={() => { setIncludeInactive((value) => !value); refresh(); }}>
-      {includeInactive ? 'Ver solo activos' : 'Ver también dados de baja'}
-    </Button>
-    <Message error={error || task.error || formError} />
-
-    {loading ? <Card><Text>Cargando lista…</Text></Card> : null}
-    {!loading && items.length === 0 ? <Card><Text>No hay registros para mostrar.</Text></Card> : null}
-    {items.map((item) => <Action key={item.id}
+    {error || task.error ? <PeopleNotice tone="error" title="No pudimos cargar">{error || task.error}</PeopleNotice> : null}
+    {loading ? <PeopleNotice>Cargando lista…</PeopleNotice> : null}
+    {!loading && !error && items.length === 0 ? <PeopleNotice>No hay registros para mostrar.</PeopleNotice> : null}
+    {!loading && items.length > 0 ? <View style={P.list}>{items.map((item) => <PeopleRow key={item.id}
       title={section === 'suppliers' ? item.name : fullName(item)}
       detail={section === 'suppliers'
-        ? `${item.contactEmail || 'Sin correo'}${item.active ? '' : ' · Dado de baja'}`
-        : `${item.email}${item.active ? '' : ' · Dado de baja'}`}
-      onPress={() => (section === 'customers' && item.active ? openPurchases(item)
-        : section === 'suppliers' && item.active ? openProducts(item) : openForm(item))} />)}
-    <Card><Text style={{ lineHeight: 21 }}>
-      Toca un registro para ver sus datos. Desde la ventana puedes editarlo, darlo de baja y, según el caso, consultar sus compras o sus productos.
-    </Text></Card>
+        ? `${item.contactEmail || 'Sin correo'}`
+        : `${item.email || 'Sin correo'}`}
+      inactive={!item.active}
+      onPress={() => (section === 'suppliers' && item.active ? openProducts(item) : openForm(item))}
+    />)}</View> : null}
 
     <Modal visible={modal === 'form'} transparent animationType="fade" onRequestClose={() => !task.loading && close()}>
-      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={styles.layer}>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none" contentContainerStyle={styles.dialog}>
-          <Text style={styles.title}>{editing ? 'Editar registro' : 'Nuevo registro'}</Text>
-          {section === 'suppliers' ? <>
-            <Field label="Nombre del proveedor" value={form.name} onChangeText={change('name')} />
-            <Field label="Correo de contacto" value={form.contactEmail} onChangeText={change('contactEmail')} keyboardType="email-address" />
-            <Field label="WhatsApp" value={form.whatsappNumber} onChangeText={change('whatsappNumber')} keyboardType="phone-pad" />
-          </> : <>
-            <Field label="Nombre" value={form.firstName} onChangeText={change('firstName')} />
-            <Field label="Apellido" value={form.lastName} onChangeText={change('lastName')} />
-            <Field label="Correo" value={form.email} onChangeText={change('email')} keyboardType="email-address" />
-            <Field label="Teléfono" value={form.phoneNumber} onChangeText={change('phoneNumber')} keyboardType="phone-pad" />
-            {section === 'employees' && !editing ? <>
-              <Text style={styles.muted}>Elige el rol de la lista.</Text>
-              <View style={styles.roles}>
-                {ROLE_OPTIONS.map(([value, label]) => <Pressable accessibilityRole="button" key={value}
-                  onPress={() => setForm((previous) => ({ ...previous, role: value }))}
-                  style={[styles.role, form.role === value && styles.roleOn]}>
-                  <Text style={[styles.roleText, form.role === value && styles.roleTextOn]}>{label}</Text>
-                </Pressable>)}
-              </View>
-              {!editing && createsPending(user) ? <Text style={styles.muted}>
-                Al guardar, la cuenta quedará pendiente de aprobación de owner o RRHH.
-              </Text> : null}
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={{ flex: 1 }}>
+        <Pressable style={P.modalLayer} onPress={() => { if (!task.loading) close(); }} accessible={false}>
+          <Pressable style={P.modal} onPress={(event) => event.stopPropagation()}
+            accessible={false} accessibilityViewIsModal>
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
+              contentContainerStyle={P.modalScroll}>
+          <Text style={P.modalTitle}>{editing
+            ? (section === 'suppliers' ? 'Editar proveedor'
+              : section === 'employees' ? 'Datos del empleado' : 'Datos del cliente')
+            : 'Nuevo registro'}</Text>
+
+          {readOnly ? (<>
+            <PeopleDetailRow label="Nombre" value={editing.firstName} />
+            <PeopleDetailRow label="Apellido" value={editing.lastName} />
+            <PeopleDetailRow label="Correo" value={editing.email} />
+            <PeopleDetailRow label="Teléfono" value={editing.phoneNumber} />
+            {section === 'employees' ? <PeopleDetailRow label="Rol" value={editing.role} /> : null}
+            <PeopleNotice>{section === 'employees'
+              ? 'Los datos personales los edita cada empleado desde Mi cuenta.'
+              : 'Los datos del cliente son solo lectura.'}</PeopleNotice>
+            {section === 'employees' && editing.active && canApprove(user) ? <View style={P.saleBox}>
+              <Text style={P.saleTitle}>Permiso para vender en el POS</Text>
+              <Text style={P.saleText}>
+                {seller?.canSell
+                  ? 'Autorizado. Puede vender cuando desbloquee la caja con su contraseña.'
+                  : 'Sin autorización. Podrá consultar, pero no vender.'}
+              </Text>
+              <PeopleAction secondary loading={task.loading}
+                onPress={() => setSellerPermission(!seller?.canSell)}>
+                {seller?.canSell ? 'Quitar permiso de vender' : 'Autorizar para vender'}
+              </PeopleAction>
+              {seller?.grantedAt ? <Text style={P.saleText}>Otorgado el {dateLabel(seller.grantedAt)}</Text> : null}
+            </View> : null}
+            {section === 'employees' && editing.active && canApprove(user) ? <>
+              <PeopleAction secondary onPress={() => setPasswordOpen((value) => !value)}>
+                {passwordOpen ? 'Cerrar cambio de contraseña' : 'Cambiar contraseña'}
+              </PeopleAction>
+              {passwordOpen ? <View style={P.saleBox}>
+                <Text style={P.saleTitle}>Nueva contraseña</Text>
+                <Text style={P.saleText}>La persona deberá iniciar sesión de nuevo.</Text>
+                <PeopleField label="Nueva contraseña" value={newPassword}
+                  onChangeText={(value) => { setNewPassword(value); setPasswordError(''); }} password />
+                <PeopleField label="Confirmar contraseña" value={confirmPassword}
+                  onChangeText={(value) => { setConfirmPassword(value); setPasswordError(''); }} password />
+                {passwordError ? <PeopleNotice tone="error">{passwordError}</PeopleNotice> : null}
+                <PeopleAction loading={task.loading} onPress={resetPassword}>Guardar contraseña</PeopleAction>
+                <PeopleAction secondary disabled={task.loading} onPress={() => {
+                  setPasswordOpen(false); setNewPassword(''); setConfirmPassword(''); setPasswordError('');
+                }}>Cancelar</PeopleAction>
+              </View> : null}
             </> : null}
-            {!editing ? <Field label="Contraseña inicial" value={form.password} onChangeText={change('password')} password /> : null}
-          </>}
-          {section === 'employees' && editing?.active && canApprove(user) ? <View style={styles.sellerBox}>
-            <Text style={styles.permissionTitle}>Permiso para vender en el POS</Text>
-            <Text style={styles.muted}>
-              {seller?.canSell
-                ? 'Autorizado. Puede vender cuando desbloquee la caja con su contraseña.'
-                : 'Sin autorización. Podrá consultar, pero no vender.'}
-            </Text>
-            {seller?.canSell ? <Button dark={false} loading={task.loading} onPress={() => setSellerPermission(false)}>
-              Quitar permiso de vender
-            </Button> : <Button dark={false} loading={task.loading} onPress={() => setSellerPermission(true)}>
-              Autorizar para vender
-            </Button>}
-            {seller?.grantedAt ? <Text style={styles.muted}>Otorgado el {dateLabel(seller.grantedAt)}</Text> : null}
-          </View> : null}
-          <Message error={task.error || formError} />
-          {editing && !editing.active ? <Text style={{ marginBottom: 12 }}>Este registro está dado de baja. Solo puedes consultarlo.</Text> : null}
-          <Button loading={task.loading} disabled={Boolean(editing && !editing.active)} onPress={save}>Guardar</Button>
-          {editing?.active ? <>
-            {confirming ? <>
-              <Text style={{ marginVertical: 12 }}>¿Dar de baja a {section === 'suppliers' ? editing.name : fullName(editing)}? El historial se conserva.</Text>
-              <Button loading={task.loading} onPress={deactivate}>Sí, dar de baja</Button>
-              <Button dark={false} onPress={() => setConfirming(false)}>Cancelar</Button>
-            </> : <Button dark={false} onPress={() => setConfirming(true)}>Dar de baja</Button>}
-          </> : null}
-          <Button dark={false} disabled={task.loading} onPress={close}>Cerrar</Button>
-        </ScrollView>
+            {section === 'customers' ? <View style={P.card}>
+              <Text style={P.cardTitle}>Productos favoritos</Text>
+              {favorites.loading ? <PeopleNotice>Cargando favoritos…</PeopleNotice> : null}
+              {favorites.error ? <>
+                <PeopleNotice tone="error" title="No pudimos cargar los favoritos">
+                  Puedes reintentar sin salir de esta ventana.
+                </PeopleNotice>
+                <PeopleAction secondary onPress={() => loadCustomerFavorites(editing.id, favorites.page)}>
+                  Reintentar favoritos
+                </PeopleAction>
+              </> : null}
+              {!favorites.loading && !favorites.error && favorites.items.length === 0 ? (
+                <PeopleNotice>Este cliente aún no tiene productos favoritos.</PeopleNotice>
+              ) : null}
+              {!favorites.loading && !favorites.error ? favorites.items.map((product) => <View key={product.id} style={P.productRow}>
+                <View style={P.productBody}>
+                  <Text style={P.productName} numberOfLines={1}>{product.name}</Text>
+                  {product.sku ? <Text style={P.productSku} numberOfLines={1}>SKU {product.sku}</Text> : null}
+                </View>
+              </View>) : null}
+              {!favorites.error && favorites.totalPages > 1 ? <PeoplePager page={favorites.page}
+                pageCount={favorites.totalPages} onChange={(page) => loadCustomerFavorites(editing.id, page)} /> : null}
+            </View> : null}
+          </>) : (<>
+            {section === 'suppliers' ? <>
+              <PeopleField label="Nombre del proveedor" value={form.name} onChangeText={change('name')} />
+              <PeopleField label="Correo de contacto" value={form.contactEmail}
+                onChangeText={change('contactEmail')} keyboardType="email-address" />
+              <PeopleField label="WhatsApp" value={form.whatsappNumber}
+                onChangeText={change('whatsappNumber')} keyboardType="phone-pad" />
+            </> : <>
+              <PeopleField label="Nombre" value={form.firstName} onChangeText={change('firstName')}
+                error={formError && !form.firstName.trim() ? formError : undefined} />
+              <PeopleField label="Apellido" value={form.lastName} onChangeText={change('lastName')}
+                error={formError && !form.lastName.trim() ? formError : undefined} />
+              <PeopleField label="Correo" value={form.email} onChangeText={change('email')}
+                keyboardType="email-address"
+                error={formError && form.firstName.trim() && form.lastName.trim() ? formError : undefined} />
+              <PeopleField label="Teléfono" value={form.phoneNumber} onChangeText={change('phoneNumber')}
+                keyboardType="phone-pad" />
+              {section === 'employees' && !editing ? <>
+                <Text style={P.cardText}>Elige el rol de la lista.</Text>
+                <PeopleChoices options={ROLE_OPTIONS} value={form.role}
+                  onChange={(value) => setForm((previous) => ({ ...previous, role: value }))} />
+                {!editing && createsPending(user) ? <PeopleNotice>
+                  Al guardar, la cuenta quedará pendiente de aprobación de owner o RRHH.
+                </PeopleNotice> : null}
+              </> : null}
+              {!editing ? <PeopleField label="Contraseña inicial" value={form.password}
+                onChangeText={change('password')} password /> : null}
+            </>}
+            {formError ? <PeopleNotice tone="error">{formError}</PeopleNotice> : null}
+            <PeopleAction loading={task.loading} onPress={save}>Guardar</PeopleAction>
+          </>)}
+
+          {editing?.active ? (confirming ? <>
+            <PeopleNotice tone="error" title={`¿Dar de baja a ${section === 'suppliers' ? editing.name : fullName(editing)}?`}>
+              El historial se conserva.
+            </PeopleNotice>
+            <PeopleAction loading={task.loading} onPress={deactivate}>Sí, dar de baja</PeopleAction>
+            <PeopleAction secondary onPress={() => setConfirming(false)}>Cancelar</PeopleAction>
+          </> : <PeopleAction secondary onPress={() => setConfirming(true)}>Dar de baja</PeopleAction>) : null}
+          {task.error ? <PeopleNotice tone="error">{task.error}</PeopleNotice> : null}
+          <PeopleAction secondary disabled={task.loading} onPress={close}>Cerrar</PeopleAction>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
       </KeyboardAvoidingView>
     </Modal>
 
-    <Modal visible={modal === 'purchases'} transparent animationType="fade" onRequestClose={() => !task.loading && close()}>
-      <View style={styles.layer}>
-        <ScrollView contentContainerStyle={styles.dialog}>
-          <Text style={styles.title}>Compras de {editing ? fullName(editing) : ''}</Text>
-          <Text style={styles.muted}>Solo lectura: vienen del sistema de ventas.</Text>
-          <Message error={task.error || error} />
-          {purchases.length === 0 ? <Text style={{ marginVertical: 12 }}>Sin compras registradas.</Text> : null}
-          {purchases.map((sale) => <View key={sale.id} style={styles.row}>
-            <Text style={{ fontWeight: '600' }}>{sale.saleNumber} · {dateLabel(sale.occurredAt)}</Text>
-            <Text style={styles.muted}>{money(sale.total)} · {sale.status}</Text>
-            {sale.items.map((line) => <Text key={line.productId} style={styles.muted}>
-              {line.quantity} × {line.name} ({line.sku})
-            </Text>)}
-          </View>)}
-          <Button dark={false} onPress={() => openForm(editing)}>Editar datos del cliente</Button>
-          <Button dark={false} onPress={close}>Cerrar</Button>
-        </ScrollView>
-      </View>
-    </Modal>
-
     <Modal visible={modal === 'products'} transparent animationType="fade" onRequestClose={() => !task.loading && close()}>
-      <View style={styles.layer}>
-        <ScrollView contentContainerStyle={styles.dialog}>
-          <Text style={styles.title}>Productos de {editing?.name || ''}</Text>
-          <Text style={styles.muted}>Toca un producto para asociarlo o quitarlo.</Text>
-          <Message error={task.error} />
-          {links.length === 0 ? <Text style={{ marginVertical: 12 }}>No hay productos en el catálogo de esta empresa.</Text> : null}
-          {links.map((link, index) => <Pressable accessibilityRole="button" key={link.productId}
-            onPress={() => setLinks((previous) => previous.map((row, i) => i === index ? { ...row, associated: !row.associated } : row))}
-            style={styles.linkRow}>
-            <Text style={{ flex: 1 }}>{link.name} ({link.sku})</Text>
-            <Text style={{ color: link.associated ? '#18794E' : C.muted, fontWeight: '600' }}>
-              {link.associated ? 'Asociado' : 'Agregar'}
-            </Text>
-          </Pressable>)}
-          <Button loading={task.loading} onPress={saveProducts}>Guardar asociaciones</Button>
-          <Button dark={false} onPress={() => openForm(editing)}>Editar datos del proveedor</Button>
-          <Button dark={false} disabled={task.loading} onPress={close}>Cerrar</Button>
-        </ScrollView>
-      </View>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={{ flex: 1 }}>
+        <Pressable style={P.modalLayer} onPress={() => { if (!task.loading) close(); }} accessible={false}>
+          <Pressable style={P.modal} onPress={(event) => event.stopPropagation()}
+            accessible={false} accessibilityViewIsModal>
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
+              contentContainerStyle={P.modalScroll}>
+          <Text style={P.modalTitle}>Productos de {editing?.name || ''}</Text>
+          <PeopleNotice>Toca un producto para asociarlo o quitarlo. Solo se guarda al pulsar «Guardar asociaciones».</PeopleNotice>
+          {task.error ? <PeopleNotice tone="error">{task.error}</PeopleNotice> : null}
+          {links.length === 0 ? <PeopleNotice>No hay productos en el catálogo de esta empresa.</PeopleNotice> : <>
+            <PeopleSearch value={productQuery}
+              onChangeText={(value) => { setProductQuery(value); setProductPage(1); }} />
+            {visibleLinks.length === 0 ? (
+              <PeopleNotice>Ningún producto coincide con la búsqueda.</PeopleNotice>
+            ) : null}
+            {pageAssociated.length ? <ProductSection title="Ya suministrados"
+              count={`${associatedLinks.length} de ${links.length} asociados`}>
+              {pageAssociated.map((row) => <ProductToggleRow key={row.productId} name={row.name} sku={row.sku}
+                associated onPress={() => toggleLink(row.productId)} />)}
+            </ProductSection> : null}
+            {pageOther.length ? <ProductSection title="Más productos"
+              count={`${otherLinks.length} disponibles`}>
+              {pageOther.map((row) => <ProductToggleRow key={row.productId} name={row.name} sku={row.sku}
+                associated={false} onPress={() => toggleLink(row.productId)} />)}
+            </ProductSection> : null}
+            {pageCount > 1 ? <PeoplePager page={safePage} pageCount={pageCount} onChange={setProductPage} /> : null}
+          </>}
+          <PeopleAction loading={task.loading} onPress={saveProducts}>Guardar asociaciones</PeopleAction>
+          <PeopleAction secondary onPress={() => openForm(editing)}>Editar datos del proveedor</PeopleAction>
+          <PeopleAction secondary disabled={task.loading} onPress={close}>Cerrar</PeopleAction>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
 
     <FeedbackDialog visible={Boolean(feedback)} variant={feedback?.variant} title={feedback?.title}
       message={feedback?.message} code={feedback?.code} hint={feedback?.hint}
       actionLabel={feedback?.actionLabel} onClose={feedback?.onClose} />
-  </Page>;
+  </PeoplePage>;
 }

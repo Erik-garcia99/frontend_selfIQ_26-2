@@ -140,20 +140,34 @@ test('alta valida al guardar, no antes, y no envía nombre/SKU sin precio', asyn
   assert.equal(h.saved.length, 1);
 });
 
-test('selector carga proveedores reales y envía solo los seleccionados', async t => {
+test('selector carga proveedores reales y envía solo el elegido', async t => {
   const h = harness(); t.after(h.cleanup); await h.settle();
   h.field('Nombre del producto').onChangeText('Pan'); h.field('SKU').onChangeText('P'); h.field('Precio de venta').onChangeText('0');
-  h.action('Elegir proveedores').onPress();
-  assert.equal(h.action('Proveedor real').accessibilityRole, 'checkbox');
+  h.action('Elegir proveedor').onPress();
+  assert.equal(h.action('Proveedor real').accessibilityRole, 'radio');
   h.action('Proveedor real').onPress(); await h.settle();
   assert.equal(h.action('Proveedor real').accessibilityState.checked, true);
   await h.action('Guardar producto').onPress();
   assert.deepEqual(h.calls.find(call => call[0] === 'create')[2].supplierIds, ['s1']);
 });
 
+test('elegir otro proveedor reemplaza al anterior en vez de acumularlo', async t => {
+  const second = { id: 's2', name: 'Otro proveedor', active: true };
+  const h = harness({ suppliers: () => ({ items: [supplier, second] }) });
+  t.after(h.cleanup); await h.settle();
+  h.field('Nombre del producto').onChangeText('Pan'); h.field('SKU').onChangeText('P'); h.field('Precio de venta').onChangeText('0');
+  h.action('Elegir proveedor').onPress();
+  h.action('Proveedor real').onPress();
+  h.action('Otro proveedor').onPress(); await h.settle();
+  assert.equal(h.action('Proveedor real').accessibilityState.checked, false);
+  assert.equal(h.action('Otro proveedor').accessibilityState.checked, true);
+  await h.action('Guardar producto').onPress();
+  assert.deepEqual(h.calls.find(call => call[0] === 'create')[2].supplierIds, ['s2']);
+});
+
 test('sin proveedores sigue siendo opcional, sin datos de muestra', async t => {
   const h = harness({ suppliers: () => ({ items: [] }) }); t.after(h.cleanup); await h.settle();
-  h.action('Elegir proveedores').onPress();
+  h.action('Elegir proveedor').onPress();
   assert.match(h.html(), /No hay proveedores registrados/);
   assert.doesNotMatch(h.html(), /Proveedor real/);
 });
@@ -172,10 +186,20 @@ test('quitar proveedor es explícito y las asociaciones inactivas no desaparecen
   const h = harness({ productId: 'p1', detail: () => ({ ...detail, suppliers: [{ ...supplier, active: false }] }), suppliers: () => ({ items: [] }) });
   t.after(h.cleanup); await h.settle();
   assert.match(h.html(), /Proveedor real \(inactivo\)/);
-  h.action('Elegir proveedores').onPress();
+  h.action('Elegir proveedor').onPress();
   h.action('Proveedor real').onPress();
   await h.action('Guardar cambios').onPress();
   assert.deepEqual(h.calls.find(call => call[0] === 'update')[4].supplier_ids, []);
+});
+
+test('producto con varios proveedores antiguos pide elegir uno antes de guardar', async t => {
+  const h = harness({ productId: 'p1', detail: () => ({ ...detail,
+    suppliers: [supplier, { id: 's2', name: 'Otro proveedor', active: true }] }) });
+  t.after(h.cleanup); await h.settle();
+  h.field('Precio de venta').onChangeText('20');
+  await h.action('Guardar cambios').onPress();
+  assert.match(h.html(), /más de un proveedor/);
+  assert.equal(h.calls.some(call => call[0] === 'update'), false);
 });
 
 test('fallo al guardar conserva borrador y permite reintentar sin éxito falso', async t => {
@@ -196,7 +220,7 @@ test('fallo del listado de proveedores se recupera sin borrar el precio escrito'
   const h = harness({ suppliers: () => { if (fails) throw new Error('failed'); return { items: [supplier] }; } });
   t.after(h.cleanup); await h.settle();
   h.field('Precio de venta').onChangeText('22');
-  h.action('Elegir proveedores').onPress();
+  h.action('Elegir proveedor').onPress();
   assert.match(h.html(), /No pudimos cargar los proveedores/);
   fails = false; h.action('Reintentar proveedores').onPress(); await h.settle();
   assert.equal(h.field('Precio de venta').value, '22');

@@ -67,6 +67,10 @@ export default function ProductEditor({ productId, branchId, accessToken, mutate
       ({ name: nameRef, sku: skuRef, salePrice: priceRef })[Object.keys(invalid)[0]].current?.focus();
       return;
     }
+    if (form.supplierIds.length > 1) {
+      setError('Este producto tiene más de un proveedor. Elige solo uno antes de guardar.');
+      return;
+    }
     lock.current = true; setBusy(true); onBusy(true);
     try {
       const payload = { name: form.name.trim(), sku: form.sku.trim(),
@@ -111,10 +115,11 @@ export default function ProductEditor({ productId, branchId, accessToken, mutate
       <ProductField inputRef={priceRef} label="Precio de venta" value={form.salePrice} error={errors.salePrice}
         onChangeText={value => change('salePrice', value)} editable={!busy} keyboardType="decimal-pad" />
       <View style={P.field}>
-        <Text style={P.fieldLabel}>Proveedores (opcional)</Text>
-        <Text style={P.detail}>{selected.length ? selected.map(item => `${item.name}${item.active === false ? ' (inactivo)' : ''}`).join(', ') : 'Sin proveedor asociado'}</Text>
+        <Text style={P.fieldLabel}>Proveedor (opcional)</Text>
+        <Text style={P.detail}>{selected.length ? `${selected[0].name}${selected[0].active === false ? ' (inactivo)' : ''}` : 'Sin proveedor asociado'}</Text>
+        <Text style={P.detail}>Un producto solo puede tener un proveedor. Elegir otro lo reemplaza.</Text>
         <ProductsAction secondary disabled={busy} onPress={() => setChoosing(value => !value)}>
-          {choosing ? 'Cerrar lista de proveedores' : 'Elegir proveedores'}
+          {choosing ? 'Cerrar lista de proveedores' : 'Elegir proveedor'}
         </ProductsAction>
         {choosing ? <>
           {options.loading ? <ProductNotice title="Cargando proveedores" /> : null}
@@ -127,7 +132,7 @@ export default function ProductEditor({ productId, branchId, accessToken, mutate
           </> : !options.loading ? <>
             <ProductField label="Buscar proveedores" value={supplierQuery} onChangeText={setSupplierQuery} editable={!busy} />
             {matching.length ? <ProductSupplierChoices suppliers={matching} selected={form.supplierIds} disabled={busy}
-              onToggle={id => change('supplierIds', form.supplierIds.includes(id) ? form.supplierIds.filter(value => value !== id) : [...form.supplierIds, id])} />
+              onToggle={id => change('supplierIds', form.supplierIds.includes(id) ? [] : [id])} />
               : <ProductNotice title={supplierQuery.trim() ? 'Ningún proveedor coincide' : 'No hay proveedores registrados'}>
                 {supplierQuery.trim() ? 'Prueba con otro nombre.' : 'Puedes guardar sin proveedor. Los proveedores se agregan en Tienda → Personas.'}
               </ProductNotice>}

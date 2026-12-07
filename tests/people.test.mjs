@@ -58,6 +58,12 @@ test('las rutas usan la sucursal activa y codifican identificadores', async () =
   assert.equal(calls[3].options.method, 'PUT');
   await service.customerPurchases({ branchId: 'b1', userId: 'u1', accessToken: 't' });
   assert.equal(calls[4].path, '/branches/b1/customers/u1/purchases');
+  await service.customerFavorites({ branchId: 'b1', userId: 'u/1', accessToken: 't', page: 2, pageSize: 5 });
+  assert.equal(calls[5].path, '/branches/b1/customers/u%2F1/favorites?page=2&page_size=5');
+  await service.resetEmployeePassword({ branchId: 'b1', userId: 'u/1', accessToken: 't', newPassword: 'segura123' });
+  assert.equal(calls[6].path, '/branches/b1/employees/u%2F1/reset-password');
+  assert.equal(calls[6].options.method, 'POST');
+  assert.deepEqual(calls[6].options.body, { new_password: 'segura123' });
 });
 
 test('el permiso de vender del POS usa el prefijo /api/v1', async () => {
@@ -76,7 +82,7 @@ test('el permiso de vender del POS usa el prefijo /api/v1', async () => {
 test('la pantalla de Personas respeta textos simples y baja lógica', () => {
   const screen = source('../src/screens/admin/PeopleScreen.js');
   for (const label of ['Empleados', 'Clientes', 'Proveedores', 'Nuevo',
-    'Dar de baja', 'Compras de', 'Productos de', 'Guardar asociaciones',
+    'Dar de baja', 'Productos de', 'Guardar asociaciones',
     'Gerente', 'RRHH', 'Gerencia', 'Empleado']) {
     assert.ok(screen.includes(label), `Falta ${label}`);
   }
@@ -85,7 +91,6 @@ test('la pantalla de Personas respeta textos simples y baja lógica', () => {
   assert.ok(!screen.includes('user?.branch_id'), 'sudo no tiene branch_id fijo');
   assert.ok(screen.includes('includeInactive'), 'Los dados de baja se pueden consultar');
   assert.ok(screen.includes('deviceAdapter.listProducts'), 'Catálogo para asociar proveedor→producto');
-  assert.ok(screen.includes('peopleService.customerPurchases'), 'Historial de compras del POS');
   assert.ok(screen.includes('peopleService.listSellers'), 'Estado del permiso de vender');
   assert.ok(screen.includes('peopleService.grantSeller'), 'Otorgar permiso de vender');
   assert.ok(screen.includes('peopleService.revokeSeller'), 'Revocar permiso de vender');
