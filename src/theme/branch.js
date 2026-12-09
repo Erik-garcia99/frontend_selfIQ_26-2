@@ -91,4 +91,16 @@ export const branchStyles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.65 },
   footer: { gap: 12 },
+  modalLayer: { flex: 1, backgroundColor: 'rgba(0, 29, 57, 0.45)', justifyContent: 'center', padding: 16 },
+  modalBackdrop: { ...StyleSheet.absoluteFillObject },
+  // El límite va en el panel: el contenido largo se desplaza dentro.
+  modal: { maxHeight: '88%', backgroundColor: B.surface, borderRadius: 24, overflow: 'hidden' },
+  modalScroll: { padding: 20, gap: 12 },
+  modalTitle: { color: B.text, fontSize: 20, lineHeight: 26, fontWeight: '600' },
+  modalDetail: { color: B.secondary, fontSize: 14, lineHeight: 20 },
+  tokenValue: {
+    color: B.text, backgroundColor: B.background, borderRadius: 16, padding: 16,
+    fontSize: 15, lineHeight: 22,
+  },
+  tokenMeta: { color: B.secondary, fontSize: 13, lineHeight: 18 },
 });

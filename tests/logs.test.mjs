@@ -54,9 +54,11 @@ test('la URL de la lista lleva ? aunque no haya filtros', async () => {
 
 test('el historial de cambios sigue siendo consultable, filtrable y exportable desde Tienda', () => {
   const screen = source('../src/screens/admin/LogsScreen.js');
-  for (const label of ['Buscar', 'Ver todo el historial', 'Descargar CSV', 'Ver solo este nodo']) {
+  for (const label of ['Aplicar filtros', 'Ver todo el historial', 'Descargar historial', 'LogsPager']) {
     assert.ok(screen.includes(label), `Falta ${label}`);
   }
+  assert.ok(source('../src/screens/admin/LogsUI.js').includes('Ver solo este equipo'),
+    'El detalle por equipo se conserva, ahora con lenguaje claro');
   assert.ok(screen.includes('setApplied'), 'Escribir no dispara la búsqueda; solo Buscar/Ver todo');
   assert.ok(screen.includes(", [load, token])"), 'La recarga depende de la acción explícita');
   assert.ok(!screen.includes('[branchId, accessToken, filters]'), 'filters ya no dispara red');

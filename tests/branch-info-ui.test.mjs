@@ -10,8 +10,9 @@ const theme = read('../src/theme/branch.js');
 test('Información de la tienda usa el marco del rediseño sin cambiar su ruta', () => {
   assert.match(screen, /<BranchPage go=\{go\}/);
   assert.match(ui, /appearance="soft"/);
-  assert.match(ui, /go\('panel'\)/);
-  assert.match(ui, /Volver a Tienda/);
+  assert.match(ui, /onPress=\{\(\) => go\(back\)\}/);
+  assert.match(ui, /backLabel = 'Tienda'/);
+  assert.match(ui, /accessibilityLabel=\{`Volver a \$\{backLabel\}`\}/);
   assert.match(screen, /<BranchCard title="Datos de la tienda">/);
   assert.match(screen, /<BranchCard title="Aforo">/);
 });

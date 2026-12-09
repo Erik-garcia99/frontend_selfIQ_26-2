@@ -43,6 +43,7 @@ function harness(name, options = {}) {
     listShelves: [{ id: 's1', name: 'Bebidas' }, { id: 's2', name: 'Panadería' }],
     listShelfGuideProducts: [],
     listProducts: [{ id: 'p2', name: 'Pan' }],
+    listShelfProductAssignments: [{ productId: 'p2', shelfId: 's1' }],
     ...options.data,
   };
   const hooks = {

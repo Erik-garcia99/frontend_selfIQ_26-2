@@ -1,27 +1,32 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import { AccountIcon } from '../../components/account';
 import BranchSwitcher from '../../components/BranchSwitcher';
 import BranchStatusIcon from '../../components/BranchStatusIcon';
 import ChevronDownIcon from '../../components/ChevronDownIcon';
 import { useSafeInsets } from '../../components/safeArea';
+import { useClipboardCopy } from '../../utils/useClipboardCopy';
 import { branchStyles as B, branchTokens as T } from '../../theme/branch';
 
-// Marco y controles compartidos solo por Información de la tienda.
-export function BranchPage({ go, children, busy = false, caption }) {
+// Marco y controles compartidos por Información de la tienda y Agregar tienda.
+export function BranchPage({
+  go, children, busy = false, caption,
+  title = 'Información de la tienda', back = 'panel', backLabel = 'Tienda',
+  showBranchSwitcher = true,
+}) {
   const insets = useSafeInsets();
   return <View style={B.page}>
     <ScrollView style={B.scroll} keyboardShouldPersistTaps="handled"
       contentContainerStyle={[B.content, { paddingBottom: 24 + insets.bottom }]}>
       <View style={B.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Volver a Tienda" disabled={busy}
-          onPress={() => go('panel')} style={({ pressed }) => [B.back, busy && B.disabled, pressed && B.pressed]}>
-          <AccountIcon name="back" /><Text style={B.backText}>Tienda</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${backLabel}`} disabled={busy}
+          onPress={() => go(back)} style={({ pressed }) => [B.back, busy && B.disabled, pressed && B.pressed]}>
+          <AccountIcon name="back" /><Text style={B.backText}>{backLabel}</Text>
         </Pressable>
-        <Text accessibilityRole="header" style={B.title}>Información de la tienda</Text>
+        <Text accessibilityRole="header" style={B.title}>{title}</Text>
         {caption ? <Text style={B.caption}>{caption}</Text> : null}
-        <BranchSwitcher appearance="home" />
+        {showBranchSwitcher ? <BranchSwitcher appearance="home" /> : null}
       </View>
       {children}
     </ScrollView>
@@ -130,11 +135,41 @@ export function BranchLoading({ children }) {
   </View>;
 }
 
-export function BranchAction({ children, onPress, loading = false, disabled = false, secondary = false }) {
+export function BranchAction({ children, onPress, loading = false, disabled = false, secondary = false, loadingLabel = 'Guardando…' }) {
   const off = disabled || loading;
   return <Pressable accessibilityRole="button"
     accessibilityState={{ disabled: off, busy: loading }} disabled={off} onPress={onPress}
     style={({ pressed }) => [B.action, secondary && B.actionSecondary, off && B.disabled, pressed && B.pressed]}>
-    <Text style={[B.actionText, secondary && B.actionSecondaryText]}>{loading ? 'Guardando…' : children}</Text>
+    <Text style={[B.actionText, secondary && B.actionSecondaryText]}>{loading ? loadingLabel : children}</Text>
   </Pressable>;
+}
+
+// Clave recién emitida: se muestra una sola vez y no se cierra por accidente
+// sin que la persona la haya copiado.
+export function BranchTokenSheet({ visible, title, token, idLabel, id, detail, onClose }) {
+  const insets = useSafeInsets();
+  const [notice, setNotice] = useState('');
+  const { copied, copy } = useClipboardCopy();
+  const close = () => { setNotice(''); onClose(); };
+  const copyToken = async () => {
+    if (!await copy(token)) setNotice('No se pudo copiar. Mantén presionada la clave para seleccionarla.');
+  };
+  return <Modal visible={visible} transparent animationType="fade"
+    onRequestClose={() => setNotice('Guarda la clave y pulsa «Ya la guardé» para continuar.')}>
+    <View style={[B.modalLayer, { paddingBottom: 16 + insets.bottom }]}>
+      <Pressable style={B.modalBackdrop} onPress={() => {}} accessible={false} />
+      <View style={B.modal} accessible={false} accessibilityViewIsModal>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={B.modalScroll}>
+          <Text style={B.modalTitle}>{title}</Text>
+          <Text style={B.modalDetail}>Selecciona y copia esta clave. El servidor guarda solo su huella y no podrá mostrarla otra vez.</Text>
+          <Text selectable style={B.tokenValue}>{token}</Text>
+          <BranchAction secondary onPress={copyToken}>{copied ? 'Clave copiada' : 'Copiar clave'}</BranchAction>
+          {id ? <Text selectable style={B.tokenMeta}>{idLabel}: {id}</Text> : null}
+          <Text style={B.modalDetail}>{detail}</Text>
+          {notice ? <BranchNotice tone="error" title="Antes de cerrar">{notice}</BranchNotice> : null}
+          <BranchAction onPress={close}>Ya la guardé</BranchAction>
+        </ScrollView>
+      </View>
+    </View>
+  </Modal>;
 }

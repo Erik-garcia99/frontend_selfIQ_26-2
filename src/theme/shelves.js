@@ -42,6 +42,8 @@ export const shelvesStyles = StyleSheet.create({
   detailRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.border },
   detailName: { color: T.text, fontSize: 16, lineHeight: 22, fontWeight: '500' },
   detailGroup: { backgroundColor: T.background, borderRadius: 20, padding: 16, gap: 16 },
+  pager: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  pagerText: { color: T.secondary, fontSize: 14, fontWeight: '600' },
   disclosure: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   changes: { gap: 16 },
   dangerZone: { paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: T.border, gap: 12 },

@@ -25,8 +25,15 @@ export const changePassword = (currentPassword, newPassword, accessToken) =>
     body: { current_password: currentPassword, new_password: newPassword },
   });
 
+const customerCodePath = (organizationId) =>
+  `/organizations/${encodeURIComponent(organizationId)}/customer-code`;
+
+// El código vive en la organización; consultarlo no genera uno nuevo.
+export const getCustomerOrgCode = (organizationId, accessToken) =>
+  apiRequest(customerCodePath(organizationId), { accessToken });
+
 export const issueCustomerOrgCode = (organizationId, accessToken) =>
-  apiRequest(`/organizations/${encodeURIComponent(organizationId)}/customer-code`, { method: 'POST', accessToken });
+  apiRequest(customerCodePath(organizationId), { method: 'POST', accessToken });
 
 const fromPreferencesApi = (data) => ({
   lowStock: data.low_stock,

@@ -11,6 +11,7 @@ export default function AddLightScreen({ go: navigate }) {
   const shelves = useData('listShelves');
   const products = useData('listShelfGuideProducts', { shelfId: d.draft.shelfId });
   const catalogue = useData('listProducts');
+  const assignments = useData('listShelfProductAssignments');
   const associations = useData('listGuideAssociations');
   const [productId, setProductId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -19,11 +20,15 @@ export default function AddLightScreen({ go: navigate }) {
   const lock = useRef(false);
   const lightRef = useRef(d.draft.id || null);
   const initialName = useRef(d.draft.name || '');
-  const states = [channels, guide, shelves, products, associations, ...(showCatalogue ? [catalogue] : [])];
+  const states = [channels, guide, shelves, products, associations, ...(showCatalogue ? [catalogue, assignments] : [])];
   const ready = states.every(state => !state.loading && !state.error);
   const configured = (guide.data?.lights || []).find(light => light.channel === d.draft.channel);
   const channel = (channels.data || []).find(item => item.id === d.draft.channel);
-  const choices = [...(products.data || []), ...(showCatalogue ? catalogue.data || [] : [])];
+  // Solo productos del mismo estante que la luz: la guía no puede apuntar a otro.
+  const shelfProductIds = new Set((assignments.data || [])
+    .filter(row => row.shelfId === d.draft.shelfId).map(row => row.productId));
+  const catalogueChoices = (catalogue.data || []).filter(product => shelfProductIds.has(product.id));
+  const choices = [...(products.data || []), ...(showCatalogue ? catalogueChoices : [])];
   const selected = choices.find(product => product.id === productId);
   const rows = associations.data || [];
   const savedLight = d.draft.id;
@@ -92,19 +97,19 @@ export default function AddLightScreen({ go: navigate }) {
       <Primary variant="light" disabled={busy} onPress={() => { setShowCatalogue(!showCatalogue); setProductId(null); }}>
         {showCatalogue ? 'Cerrar catálogo' : 'Elegir otro producto del catálogo'}
       </Primary>
-      {showCatalogue && <LoadState state={catalogue}><LoadState state={associations}>
-        {(catalogue.data || []).filter(product =>
+      {showCatalogue && <LoadState state={catalogue}><LoadState state={assignments}><LoadState state={associations}>
+        {catalogueChoices.filter(product =>
           !(products.data || []).some(item => item.id === product.id) &&
           !rows.some(row => row.productId === product.id)).map(product =>
           <Choice key={product.id} selected={productId === product.id} disabled={busy}
             onPress={() => setProductId(product.id)}>
             {`${product.name}${product.sku ? ` · ${product.sku}` : ''}`}
           </Choice>)}
-        {!(catalogue.data || []).some(product =>
+        {!catalogueChoices.some(product =>
           !(products.data || []).some(item => item.id === product.id) &&
           !rows.some(row => row.productId === product.id)) &&
-          <Info>No hay otros productos sin LED asignado.</Info>}
-      </LoadState></LoadState>}
+          <Info>No hay otros productos de este estante sin LED asignado.</Info>}
+      </LoadState></LoadState></LoadState>}
     </>}
     <LoadState state={channels}><LoadState state={guide}>
       {ready && !available && <Info>El LED seleccionado ya no está disponible. Vuelve a la guía y revisa su configuración.</Info>}

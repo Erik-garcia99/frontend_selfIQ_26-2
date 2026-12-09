@@ -88,6 +88,10 @@ function setup() {
     listLightChannels: Array.from({ length: 8 }, (_, id) => ({ id, available: id !== 2 })),
     listGuideAssociations: [{ guidePointId: 'light-3', productId: 'old', productName: 'Agua' }],
     listProducts: [{ id: 'old', name: 'Agua' }, { id: 'new', name: 'Pan' }],
+    listShelfProductAssignments: [
+      { productId: 'old', shelfId: 'shelf-3' },
+      { productId: 'new', shelfId: 'shelf-3' },
+    ],
     listShelfGuideProducts: [{ id: 'old', name: 'Agua' }],
     listShelves: [{ id: 'shelf-3', name: 'Estante 3' }],
   };
@@ -156,6 +160,18 @@ test('el estante vacío se explica sin ofrecer productos de otro estante', () =>
   assert.ok(html.includes('Elegir otro producto del catálogo'));
   assert.ok(!html.includes('Registra los productos en sus zonas'));
   assert.ok(!html.includes('Pan'));
+});
+
+test('el catálogo del LED no ofrece productos de otro estante', () => {
+  setup();
+  data.listProducts.push({ id: 'foreign', name: 'Producto de otro estante' });
+  data.listShelfProductAssignments.push({ productId: 'foreign', shelfId: 'shelf-4' });
+  draft = { channel: 3, name: 'Luz 4', shelfId: 'shelf-3' };
+  const screen = interactiveAdd(() => {});
+  findButton(screen(), 'Elegir otro producto del catálogo').onPress();
+  const html = renderToStaticMarkup(screen());
+  assert.ok(html.includes('Pan'));
+  assert.ok(!html.includes('Producto de otro estante'));
 });
 
 function findButton(tree, label) {

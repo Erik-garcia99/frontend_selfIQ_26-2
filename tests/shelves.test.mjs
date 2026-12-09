@@ -19,7 +19,12 @@ const data = {
   }],
   listShelfProducts: [{ id: 'p1', sku: 'SKU-1', name: 'Leche' }],
   listProducts: [{ id: 'p2', sku: 'SKU-2', name: 'Pan' }],
-  listDevices: [{ id: 'cam1', name: 'Cámara 1', type: 'camera' }],
+  listDevices: [
+    { id: 'cam1', name: 'Cámara 1', type: 'camera' },
+    { id: 'g1', name: 'Guía 1', type: 'guide', location: 'Pasillo 2' },
+  ],
+  listLightChannels: [{ id: 0, label: 'Canal 1', available: true, declared: true }],
+  getGuide: { lights: [] },
   readShelf: {
     id: 's1', name: 'Repisa A', location: 'Pasillo 1', cameraNodeId: null, cameraName: null,
     products: [{ id: 'p1', sku: 'SKU-1', name: 'Leche' }],
@@ -155,11 +160,11 @@ test('el hub expande productos, luces y cámara sin pantalla de detalle', () => 
   assert.equal(markup.includes('Agregar productos'), false, 'Los cambios están plegados al consultar');
   const code = source('../src/screens/devices/ShelvesScreen.js');
   assert.ok(code.includes('listShelfProductAssignments'), 'El catálogo consulta dónde está cada producto');
-  assert.ok(code.includes('En otro estante'), 'Un producto ya colocado no se ofrece de nuevo');
+  assert.ok(code.includes('todos están en algún estante'), 'Un producto ya colocado no se ofrece de nuevo');
   assert.ok(code.includes('Un producto solo puede estar en un estante'));
   assert.ok(markup.includes('Leche'));
   assert.ok(markup.includes('Luz 1'));
-  assert.ok(markup.includes('Cámaras de esta tienda'));
+  assert.ok(markup.includes('Cámaras'));
   assert.equal(markup.includes('Vincular cámara a este estante'), false);
   assert.equal(markup.includes('Editar nombre y ubicación'), false);
   assert.ok(!markup.includes('Seleccionar estante'), 'El hub no vuelve a pedir estante');
@@ -199,6 +204,33 @@ test('Estantes lista solo nombres de cámaras; el detalle abre en panel', () => 
   assert.ok(screen.includes("go('camera-detail')"), 'El botón abre la cámara completa ya existente');
   assert.ok(screen.includes('Ver cámara completa'));
   assert.ok(!screen.includes('Ver zonas (ROI)'));
+});
+
+test('cada cámara se muestra solo en su estante y las disponibles no se operan', () => {
+  const previousShelves = data.listShelves;
+  const previousDevices = data.listDevices;
+  data.listShelves = [
+    { id: 's1', name: 'Repisa A', cameraNodeId: 'cam1', cameraName: 'Cámara 1' },
+    { id: 's2', name: 'Repisa B', cameraNodeId: null, cameraName: null },
+  ];
+  data.listDevices = [
+    { id: 'cam1', name: 'Cámara 1', type: 'camera' },
+    { id: 'cam2', name: 'Cámara 2', type: 'camera' },
+  ];
+  try {
+    const { CameraList } = load('ShelvesScreen', true);
+    const render = shelfId => renderToStaticMarkup(React.createElement(CameraList, {
+      branchId: 'shop-a', accessToken: 'test', go: () => {}, shelfId,
+    }));
+    const first = render('s1');
+    assert.ok(first.includes('Cámara 1'));
+    assert.ok(first.includes('Asociada a este estante'));
+    assert.ok(first.includes('Cámara 2'));
+    assert.ok(first.includes('Disponible · sin estante asociado'));
+    const second = render('s2');
+    assert.equal(second.includes('Cámara 1'), false, 'La cámara de otro estante no se repite');
+    assert.ok(second.includes('Cámara 2'), 'Las cámaras libres siguen visibles');
+  } finally { data.listShelves = previousShelves; data.listDevices = previousDevices; }
 });
 
 test('La cámara ya no exige medidas del producto y permite ligar una repisa existente', () => {
@@ -408,6 +440,15 @@ test('R6 agregar producto y vincular cámara conservan sus operaciones y asociac
   } finally { mutateAction = async () => ({ id: 'ok' }); }
 });
 
+test('la guía se agrega al estante desde el mismo menú de cambios', () => {
+  const screen = source('../src/screens/devices/ShelvesScreen.js');
+  assert.ok(screen.includes('Agregar guía LED al estante'));
+  assert.ok(screen.includes("d.mutate('addLight'"));
+  assert.ok(screen.includes('shelfId: shelf.id, channel: channel.id'));
+  assert.ok(screen.includes('channel.available && !lights.some'), 'Un canal ocupado no se ofrece de nuevo');
+  assert.ok(screen.includes('no tiene LEDs libres'));
+});
+
 test('R6 retirar un producto con luz exige confirmar y no duplica las operaciones', async () => {
   const commands = [];
   let release;
@@ -570,16 +611,11 @@ test('Estantes abre el traslado de su cámara con el origen correcto y actualiza
   } finally { Object.assign(data.readShelf, previous); }
 });
 
-test('Estantes abre traslado de LED sin perder canal ni productos que se deben confirmar', () => {
+test('la luz no se mueve entre estantes: conserva su vínculo con el producto', () => {
   const h = detailHarness();
   h.find(node => node.props.title === 'Luz 1' && node.props.onPress).props.onPress();
-  h.button('Cambiar de estante').props.onPress();
-  const panel = h.find(node => node.props.equipment?.kind === 'light');
-  assert.ok(panel);
-  assert.equal(panel.props.equipment.deviceId, 'n1');
-  assert.equal(panel.props.equipment.id, 'l1');
-  assert.equal(panel.props.equipment.channel, 0);
-  assert.deepEqual(panel.props.equipment.products.map(product => product.id), ['p1']);
+  assert.equal(h.find(node => node.props.children === 'Cambiar de estante'), undefined);
+  assert.ok(h.find(node => node.props.children === 'Cambiar producto'));
 });
 
 test('personal sin administración no recibe acciones de reasignación', () => {
