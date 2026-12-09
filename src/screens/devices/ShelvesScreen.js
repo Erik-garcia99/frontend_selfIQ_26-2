@@ -339,6 +339,7 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
   const [showGuides, setShowGuides] = useState(false);
   const [sheet, setSheet] = useState(null); // { type, id, view, value }
   const [confirmRemove, setConfirmRemove] = useState(null);
+  const [confirmUnlinkLight, setConfirmUnlinkLight] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(shelf.name);
   const [location, setLocation] = useState(shelf.location || '');
@@ -359,6 +360,7 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
   function resetSheet() {
     setSheet(null);
     setConfirmRemove(null);
+    setConfirmUnlinkLight(false);
   }
 
   function closeSheet() {
@@ -434,6 +436,14 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
       await d.mutate('unassignGuideProduct', { productId });
       resetSheet();
       refresh('La luz ya no tiene producto asignado.');
+    });
+  }
+
+  function unlinkLight(light) {
+    run(`unlink:${light.id}`, async () => {
+      await d.mutate('unlinkLight', { deviceId: light.nodeId, lightId: light.id });
+      resetSheet();
+      refresh('Guía LED desvinculada. Su canal quedó disponible.');
     });
   }
 
@@ -594,9 +604,20 @@ export function ShelfBody({ shelf, go, manage, onChanged }) {
           {sheetLightProduct ? 'Cambiar producto' : 'Asignar producto'}
         </Primary> : null}
         {manage && sheetLightProduct ? <Primary variant="light" disabled={!!busy}
-          onPress={() => unassignLightProduct(sheetLightProduct.id)}>Dejar sin producto</Primary> : null}
+          onPress={() => unassignLightProduct(sheetLightProduct.id)}>Desvincular LED del producto</Primary> : null}
         {manage ? <Primary variant="light" disabled={!!busy}
           onPress={() => setSheet({ ...sheet, view: 'name', value: sheetLight.name || '' })}>Cambiar nombre</Primary> : null}
+        {manage ? (confirmUnlinkLight ? <>
+          <Info title="¿Desvincular esta guía LED del estante?">
+            El LED dejará de pertenecer al estante y su canal quedará libre para configurarlo de nuevo.
+            El producto sigue en el estante.
+          </Info>
+          <Primary variant="danger" disabled={!!busy} loading={busy === `unlink:${sheetLight.id}`}
+            onPress={() => unlinkLight(sheetLight)}>Confirmar desvinculación</Primary>
+          <Primary variant="light" disabled={!!busy}
+            onPress={() => setConfirmUnlinkLight(false)}>Conservar LED</Primary>
+        </> : <Primary variant="danger" disabled={!!busy}
+          onPress={() => setConfirmUnlinkLight(true)}>Desvincular guía LED del estante</Primary>) : null}
       </> : null}
     </Sheet>
 

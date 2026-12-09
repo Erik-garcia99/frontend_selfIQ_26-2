@@ -564,7 +564,7 @@ test('R6 las luces conservan cambiar producto, dejar sin producto y cambiar nomb
     h.find(node => node.props.accessibilityLabel === 'Asociar Pan').props.onPress();
     await settle();
     openLight();
-    h.button('Dejar sin producto').props.onPress();
+    h.button('Desvincular LED del producto').props.onPress();
     await settle();
     openLight();
     h.button('Cambiar nombre').props.onPress();
@@ -580,6 +580,20 @@ test('R6 las luces conservan cambiar producto, dejar sin producto y cambiar nomb
     data.readShelf.products = previous;
     mutateAction = async () => ({ id: 'ok' });
   }
+});
+
+test('desvincular la guía LED pide confirmación y libera el canal', async () => {
+  const commands = [];
+  mutateAction = async (...args) => { commands.push(args); return { id: 'l1', deleted: true }; };
+  try {
+    const h = detailHarness();
+    h.find(node => node.props.title === 'Luz 1' && node.props.onPress).props.onPress();
+    h.button('Desvincular guía LED del estante').props.onPress();
+    assert.equal(commands.length, 0, 'Primero se confirma');
+    h.button('Confirmar desvinculación').props.onPress();
+    await settle();
+    assert.deepEqual(commands, [['unlinkLight', { deviceId: 'n1', lightId: 'l1' }]]);
+  } finally { mutateAction = async () => ({ id: 'ok' }); }
 });
 
 test('R6 una prueba aceptada pide comprobar la luz y no asegura encendido físico', async () => {

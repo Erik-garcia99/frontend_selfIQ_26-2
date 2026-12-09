@@ -451,6 +451,15 @@ export const deviceAdapter = {
     return confirmed(normalizeLight(result), 'Los cambios de la luz no fueron confirmados.');
   },
 
+  // Saca el LED del estante y libera su canal; no borra el producto.
+  async unlinkLight({ branchId, deviceId, lightId, accessToken }) {
+    const result = await apiRequest(
+      `${devicePath(branchId, deviceId)}/lights/${encodeURIComponent(lightId)}`,
+      { method: 'DELETE', accessToken });
+    return confirmed(result, 'La desvinculación no fue confirmada.',
+      value => value.deleted === true);
+  },
+
   async listGuideAssociations({ branchId, accessToken }) {
     const rows = await apiRequest(`${branchPath(branchId)}/guide-associations`, { accessToken });
     return list(rows).map(row => ({

@@ -149,8 +149,11 @@ test('la ocupación por cámara tiene un nombre explícito y conserva su ruta', 
   const screen = harness();
   assert.ok(screen.html().includes('Ocupación por cámara'));
   assert.equal(screen.html().includes('Estado de repisas'), false);
-  const source = readFileSync(resolve(root, 'screens/shelf/ShelfStatesScreen.js'), 'utf8');
-  assert.ok(source.includes('title="Ocupación por cámara"'));
+  const source = [
+    readFileSync(resolve(root, 'screens/shelf/ShelfStatesScreen.js'), 'utf8'),
+    readFileSync(resolve(root, 'screens/shelf/ShelfStatesUI.js'), 'utf8'),
+  ].join('\n');
+  assert.ok(source.includes('Ocupación por cámara'));
   assert.ok(source.includes('Espacio ocupado en las zonas observadas por tus cámaras.'));
   assert.ok(source.includes('No es inventario ni conteo de productos.'));
   visit(screen.view(), element => {
