@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Shell, ErrorNotice, Primary, Info, SectionLabel, Copy, useDevices, deviceLabel } from './DeviceUI';
+import BatteryState from '../../components/BatteryState';
 import { useAuth } from '../../context/AuthContext';
 import { deviceAdapter } from '../../services/deviceAdapter';
 import { describeError } from '../../utils/errorMessages';
@@ -110,7 +111,7 @@ export default function DiagnosticsScreen({ go }) {
       <TechnicalRow label="Firmware" value={valueLabel(device.firmwareVersion)} />
       <TechnicalRow label="Dirección IP" value={valueLabel(device.ipAddress)} />
       <TechnicalRow label="Señal Wi-Fi" value={device.wifiRssi == null ? 'Sin dato' : `${device.wifiRssi} dBm`} />
-      <TechnicalRow label="Batería" value={device.batteryLevelPct == null ? 'No aplica' : `${device.batteryLevelPct}%`} />
+      <BatteryState data={{ battery_pct: device.batteryLevelPct }} compact />
       <TechnicalRow label="Alimentación" value={valueLabel(device.powerSource)} />
       <TechnicalRow label="Último contacto" value={dateLabel(device.lastSeenAt)} />
       <TechnicalRow label="Registrado" value={dateLabel(device.registeredAt)} />

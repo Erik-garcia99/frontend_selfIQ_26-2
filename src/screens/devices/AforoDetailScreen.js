@@ -2,9 +2,12 @@ import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import { AccountIcon } from '../../components/account';
+import BatteryState from '../../components/BatteryState';
 import CloudOffIcon from '../../components/CloudOffIcon';
 import NoReading from '../../components/NoReading';
 import { useSafeInsets } from '../../components/safeArea';
+import { useAuth } from '../../context/AuthContext';
+import { useBattery } from '../../utils/useBattery';
 import { homeTokens as T } from '../../theme/home';
 import { shelvesStyles as S } from '../../theme/shelves';
 import { devicesListStyles as D } from '../../theme/devicesList';
@@ -40,6 +43,8 @@ function AforoDetail({ d, state, go }) {
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
   const device = confirmed || state.data;
+  const { accessToken } = useAuth();
+  const battery = useBattery({ accessToken, branchId: d.branchId, deviceId: device?.id });
   const insets = useSafeInsets();
   const reading = device?.readings;
   const measuredAt = deviceDate(reading?.measuredAt);
@@ -99,6 +104,8 @@ function AforoDetail({ d, state, go }) {
           </View>
           <Text style={S.detail}>{lastSeenAt ? `Última comunicación: ${lastSeenAt}` : 'Todavía no hay información de comunicación.'}</Text>
         </View>
+        <BatteryState data={battery.data} loading={battery.loading} error={battery.error}
+          onPress={battery.refresh} />
         <View style={A.section}>
           <Text accessibilityRole="header" style={D.sectionTitle}>Últimas lecturas recibidas</Text>
           <Text style={S.detail}>Son las últimas guardadas; no indican por sí solas el estado actual.</Text>

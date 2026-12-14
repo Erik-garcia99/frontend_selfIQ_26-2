@@ -44,6 +44,9 @@ function load(relative) {
     if (id.endsWith('/safeArea')) return { useSafeInsets: () => ({ bottom: 0 }) };
     if (id.endsWith('/layout')) return { BottomNav: () => React.createElement('nav', null, 'Tienda') };
     if (id.endsWith('/account')) return { AccountIcon: () => null };
+    if (id.endsWith('/BatteryState')) return { __esModule: true, default: () => null };
+    if (id.endsWith('/AuthContext')) return { useAuth: () => ({ accessToken: 'token' }) };
+    if (id.endsWith('/useBattery')) return { useBattery: () => ({ data: null, loading: false, error: '', refresh: () => {} }) };
     if (/\/(CloudOffIcon|NoReading)$/.test(id)) return { __esModule: true, default: () => null };
     if (id.startsWith('../../theme/')) return load(`theme/${id.split('/').at(-1)}`);
     if (id === './home') return load('theme/home');
