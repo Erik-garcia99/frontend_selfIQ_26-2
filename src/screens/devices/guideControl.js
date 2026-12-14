@@ -11,12 +11,14 @@ export function ledStateLabel(state) {
 }
 
 export function guideControlError(error) {
-  if (error?.status === 404 && /^not found$/i.test(error.message || '')) return 'El backend no tiene disponible esta ruta de guía. Actualiza el backend antes de usar ON / OFF.';
-  if (error?.status === 404) return 'No se encontró una asociación de guía válida para este producto. Actualiza la lista y revisa su LED y nodo; no se necesita un ROI de cámara.';
+  if (error?.status === 401) return 'Tu sesión venció. Inicia sesión de nuevo.';
+  if (error?.status === 403) return 'No tienes permiso para hacer este cambio.';
+  if (error?.status === 404 && /^not found$/i.test(error.message || '')) return 'El control de luces no está disponible. Consulta con un administrador.';
+  if (error?.status === 404) return 'No se encontró una luz asociada a este producto. Actualiza la lista.';
   if (error?.status === 409) return 'El LED está ocupado o la solicitud entra en conflicto. Espera a que termine la otra guía.';
-  if (error?.status === 503 && error.message === 'guide_capabilities_missing') return 'El backend aún no ha registrado los canales del nodo LED. Revisa el envío de capacidades desde la Raspberry; recibir el heartbeat no basta.';
-  if (error?.status === 503) return 'La guía no está disponible. Comprueba el gateway y que el nodo haya informado sus canales.';
-  return error?.message || 'No se pudo completar la orden. El estado del LED es desconocido.';
+  if (error?.status === 503 && error.message === 'guide_capabilities_missing') return 'La guía aún no confirmó sus canales. No se puede confirmar el encendido.';
+  if (error?.status === 503) return 'La guía no está disponible. Comprueba su conexión.';
+  return 'No se pudo confirmar la acción. Revisa la conexión e intenta de nuevo.';
 }
 
 // Un request por vez; cancelar descarta incluso una respuesta ya en vuelo.

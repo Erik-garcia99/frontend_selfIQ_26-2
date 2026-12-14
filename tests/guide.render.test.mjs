@@ -38,7 +38,12 @@ const ui = {
   }),
   useData: operation => ({ loading: false, error: '', data: data[operation], reload: () => {} }),
   deviceLabel: device => device.name,
+  statusLabel: device => device?.online === true ? 'Conectado' : device?.online === false ? 'Sin conexión' : 'Sin información de conexión',
+  GuideMetadata: () => null,
+  Status: ({ label }) => React.createElement('span', null, label),
+  confirmDiscard: (_dirty, proceed) => proceed(),
 };
+ui.Choice = ui.Primary;
 
 function load(name, react = React) {
   const filename = fileURLToPath(new URL(`../src/screens/devices/${name}.js`, import.meta.url));
@@ -47,7 +52,13 @@ function load(name, react = React) {
   mod.paths = Module._nodeModulePaths(dirname(filename));
   mod.require = id => {
     if (id === './DeviceUI') return ui;
+    if (id === './GuideUI') return ui;
     if (id === 'react') return react;
+    if (id === 'react-native') return { View: wrap, Text: wrap, Pressable: wrap };
+    if (id === '../../theme/guide') return { guideStyles: {} };
+    if (id === '../../theme/shelves') return { shelvesStyles: {} };
+    if (id === '../../components/DetailsIcon') return { __esModule: true, default: () => null };
+    if (id === './guideControl') return { guideControlError: () => 'No se pudo confirmar la acción.' };
     if (id === '../../services/deviceService') return {
       validLight: value => !!value.name?.trim() && !!value.shelfId && value.channel != null,
     };
@@ -77,6 +88,10 @@ function setup() {
     listLightChannels: Array.from({ length: 8 }, (_, id) => ({ id, available: id !== 2 })),
     listGuideAssociations: [{ guidePointId: 'light-3', productId: 'old', productName: 'Agua' }],
     listProducts: [{ id: 'old', name: 'Agua' }, { id: 'new', name: 'Pan' }],
+    listShelfProductAssignments: [
+      { productId: 'old', shelfId: 'shelf-3' },
+      { productId: 'new', shelfId: 'shelf-3' },
+    ],
     listShelfGuideProducts: [{ id: 'old', name: 'Agua' }],
     listShelves: [{ id: 'shelf-3', name: 'Estante 3' }],
   };
@@ -87,9 +102,9 @@ test('muestra los 8 LED aunque solo haya uno configurado, con producto y accione
   const html = render(NodeScreen);
   for (let number = 1; number <= 8; number++) assert.ok(html.includes(`LED ${number}`));
   assert.ok(html.includes('Agua'));
-  assert.ok(html.includes('Cambiar producto en la repisa'));
-  assert.ok(html.includes('Configurar LED 4'));
-  assert.ok(html.includes('8 LED · 1 ocupados · 0 configurados sin producto · 7 sin configurar'));
+  assert.ok(html.includes('Sin configurar'));
+  assert.ok(html.includes('8 LED · 1 con producto'));
+  assert.ok(!html.includes('Editar nodo'));
 });
 
 test('los ocho ocupados se pueden reutilizar sin agregar un noveno', () => {
@@ -99,8 +114,8 @@ test('los ocho ocupados se pueden reutilizar sin agregar un noveno', () => {
     guidePointId: light.id, productId: light.id, productName: `Producto ${light.channel + 1}`,
   }));
   const html = render(NodeScreen);
-  assert.ok(html.includes('Todos los LED están configurados'));
-  assert.equal((html.match(/>Cambiar producto en la repisa<\/button>/g) || []).length, 8);
+  assert.ok(html.includes('8 LED · 8 con producto'));
+  assert.ok(html.includes('Producto 7'));
   assert.ok(!html.includes('Configurar LED 9'));
 });
 
@@ -141,10 +156,22 @@ test('el estante vacío se explica sin ofrecer productos de otro estante', () =>
   draft = { channel: 3, name: 'Luz 4', shelfId: 'shelf-3' };
   data.listShelfGuideProducts = [];
   const html = render(AddScreen);
-  assert.ok(html.includes('Este estante todavía no tiene productos asociados a la guía'));
+  assert.ok(html.includes('Este estante aún no tiene productos con guía'));
   assert.ok(html.includes('Elegir otro producto del catálogo'));
   assert.ok(!html.includes('Registra los productos en sus zonas'));
   assert.ok(!html.includes('Pan'));
+});
+
+test('el catálogo del LED no ofrece productos de otro estante', () => {
+  setup();
+  data.listProducts.push({ id: 'foreign', name: 'Producto de otro estante' });
+  data.listShelfProductAssignments.push({ productId: 'foreign', shelfId: 'shelf-4' });
+  draft = { channel: 3, name: 'Luz 4', shelfId: 'shelf-3' };
+  const screen = interactiveAdd(() => {});
+  findButton(screen(), 'Elegir otro producto del catálogo').onPress();
+  const html = renderToStaticMarkup(screen());
+  assert.ok(html.includes('Pan'));
+  assert.ok(!html.includes('Producto de otro estante'));
 });
 
 function findButton(tree, label) {
@@ -165,7 +192,12 @@ function interactiveAdd(go, name = 'AddLightScreen') {
     useState: initial => {
       const index = cursor++;
       if (!(index in state)) state[index] = initial;
-      return [state[index], value => { state[index] = value; }];
+      return [state[index], value => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
+    },
+    useRef: initial => {
+      const index = cursor++;
+      if (!(index in state)) state[index] = { current: initial };
+      return state[index];
     },
   });
   return () => { cursor = 0; return Screen({ go }); };

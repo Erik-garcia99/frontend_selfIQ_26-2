@@ -29,13 +29,17 @@ test('la lista del cliente muestra solo nombre, ubicación y conteos', () => {
   assert.ok(!/channel|gpio|nodeId/i.test(content), 'La vista del cliente no debe exponer configuración técnica');
 });
 
-test('Ver en el mapa conserva la sucursal y avisa si el estante no está colocado', () => {
+test('Ver ubicación conserva la sucursal y avisa si el estante no está colocado', () => {
   const search = fs.readFileSync(new URL('../src/screens/customer/CustomerSearchScreen.js', import.meta.url), 'utf8');
-  assert.ok(search.includes('Ver en el mapa'));
-  assert.ok(search.includes("go('map', { shelfId: p.shelf_id, branchId: selectedBranchId })"));
+  const rows = fs.readFileSync(new URL('../src/screens/customer/CustomerSearchUI.js', import.meta.url), 'utf8');
+  assert.ok(rows.includes('Ver ubicación'));
+  assert.ok(search.includes("go('map', { shelfId: product.shelf_id, branchId }"));
+  assert.ok(search.includes('{ ...filters, query: draftQuery, branchId }'));
   const map = fs.readFileSync(new URL('../src/screens/customer/CustomerMapScreen.js', import.meta.url), 'utf8');
-  assert.ok(map.includes('useState(params?.branchId || null)'));
-  assert.ok(map.includes('? requested : items[0].id'), 'La sucursal solicitada prevalece si está autorizada');
+  assert.ok(map.includes('useCustomerBranches(accessToken, params?.branchId)'));
+  const branches = fs.readFileSync(new URL('../src/utils/useCustomerBranches.js', import.meta.url), 'utf8');
+  assert.ok(branches.includes('items.some(item => item.id === initialBranchId) ? initialBranchId'), 'La sucursal solicitada prevalece si está autorizada');
+  assert.ok(map.includes("go('search', { shelfId: shelf.id, branchId: selectedBranchId })"));
   const published = fs.readFileSync(new URL('../src/components/maps/PublishedMap.js', import.meta.url), 'utf8');
   assert.ok(published.includes('Este estante no está en el plano'));
   assert.ok(published.includes('!highlighted'), 'Sin vínculo no se resalta otra figura');

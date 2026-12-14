@@ -44,8 +44,7 @@ function normalizeProduct(value = {}) {
 }
 
 function normalizeShelfProduct(value = {}) {
-  return { ...normalizeProduct(value),
-    physicalConfigured: value.physicalConfigured === true || value.physical_configured === true };
+  return normalizeProduct(value);
 }
 
 function normalizeGateway(value) {
@@ -244,6 +243,31 @@ export const deviceAdapter = {
     return result?.shelf ?? result;
   },
 
+  async moveCamera({ branchId, deviceId, sourceShelfId, shelfId, accessToken }) {
+    const result = await apiRequest(`${devicePath(branchId, deviceId)}/shelf/move`, {
+      method: 'POST', accessToken, body: { source_shelf_id: sourceShelfId, shelf_id: shelfId },
+    });
+    if (result?.deviceId !== deviceId || result.fromShelfId !== sourceShelfId
+      || result.shelfId !== shelfId || result.shelf?.cameraNodeId !== deviceId
+      || result.shelf?.id !== shelfId || typeof result.moved !== 'boolean') {
+      throw new ApiError('No pudimos confirmar el estante de la cámara.', 502);
+    }
+    return result;
+  },
+
+  async moveLight({ branchId, deviceId, lightId, sourceShelfId, shelfId, expectedProductIds, accessToken }) {
+    const result = await apiRequest(`${devicePath(branchId, deviceId)}/lights/${encodeURIComponent(lightId)}/move`, {
+      method: 'POST', accessToken,
+      body: { source_shelf_id: sourceShelfId, shelf_id: shelfId, expected_product_ids: expectedProductIds },
+    });
+    if (result?.deviceId !== deviceId || result.lightId !== lightId
+      || result.fromShelfId !== sourceShelfId || result.shelfId !== shelfId
+      || !Number.isInteger(result.channel) || result.channel < 0 || typeof result.moved !== 'boolean') {
+      throw new ApiError('No pudimos confirmar el estante de la luz.', 502);
+    }
+    return result;
+  },
+
   async createShelf({ branchId, deviceId, name, location, accessToken }) {
     const result = await apiRequest(`${devicePath(branchId, deviceId)}/shelf`, {
       method: 'POST',
@@ -390,13 +414,15 @@ export const deviceAdapter = {
       { method: 'DELETE', accessToken });
   },
 
-  async createProduct({ branchId, sku, name, accessToken }) {
+  async createProduct({ branchId, sku, name, salePrice, supplierIds = [], accessToken }) {
     const result = await apiRequest(`${branchPath(branchId)}/products`, {
       method: 'POST',
       accessToken,
-      body: { sku, name },
+      body: { sku, name, sale_price: salePrice, supplier_ids: supplierIds },
     });
-    return confirmed(normalizeProduct(result), 'El producto no fue confirmado.');
+    return confirmed(normalizeProduct(result), 'El producto no fue confirmado.',
+      () => result.sale_price != null && Number.isFinite(Number(result.sale_price))
+        && Number(result.sale_price) === Number(salePrice) && !!result.updated_at);
   },
 
   async getGatewayStatus({ gatewayId, accessToken }) {
@@ -423,6 +449,15 @@ export const deviceAdapter = {
       `${devicePath(branchId, deviceId)}/lights/${encodeURIComponent(lightId)}`,
       { method: 'PATCH', accessToken, body: { name, shelf_id: shelfId, channel } });
     return confirmed(normalizeLight(result), 'Los cambios de la luz no fueron confirmados.');
+  },
+
+  // Saca el LED del estante y libera su canal; no borra el producto.
+  async unlinkLight({ branchId, deviceId, lightId, accessToken }) {
+    const result = await apiRequest(
+      `${devicePath(branchId, deviceId)}/lights/${encodeURIComponent(lightId)}`,
+      { method: 'DELETE', accessToken });
+    return confirmed(result, 'La desvinculación no fue confirmada.',
+      value => value.deleted === true);
   },
 
   async listGuideAssociations({ branchId, accessToken }) {

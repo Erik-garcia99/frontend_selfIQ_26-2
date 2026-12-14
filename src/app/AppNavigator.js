@@ -11,6 +11,7 @@ import Register from '../screens/auth/RegisterScreen';
 import Recovery from '../screens/auth/RecoveryScreen';
 import Home from '../screens/home/HomeScreen';
 import Branch from '../screens/branches/CreateBranchScreen';
+import EditBranch from '../screens/branches/EditBranchScreen';
 import Settings from '../screens/settings/SettingsScreen';
 import ProfileSettings from '../screens/settings/ProfileSettingsScreen';
 import NotificationsSettings from '../screens/settings/NotificationsSettingsScreen';
@@ -51,6 +52,7 @@ import TestLight from '../screens/devices/TestLightScreen';
 import LightUpdated from '../screens/devices/LightUpdatedScreen';
 import LightAdded from '../screens/devices/LightAddedScreen';
 import Products from '../screens/devices/ProductsScreen';
+import Promotions from '../screens/promotions/PromotionsScreen';
 import Shelves from '../screens/devices/ShelvesScreen';
 import ShelfStates from '../screens/shelf/ShelfStatesScreen';
 import Thresholds from '../screens/shelf/ThresholdsScreen';
@@ -64,7 +66,11 @@ import CustomerHome from '../screens/customer/CustomerHomeScreen';
 import CustomerSearch from '../screens/customer/CustomerSearchScreen';
 import CustomerMap from '../screens/customer/CustomerMapScreen';
 import CustomerPurchases from '../screens/customer/CustomerPurchasesScreen';
-import CustomerProfile from '../screens/customer/CustomerProfileScreen';
+import CustomerFavorites from '../screens/customer/CustomerFavoritesScreen';
+import CustomerPromotionPreferences from '../screens/customer/CustomerPromotionPreferencesScreen';
+import CustomerNotifications from '../screens/customer/CustomerNotificationsScreen';
+import { CustomerInboxProvider } from '../context/CustomerInboxContext';
+import CustomerProfile, { CustomerDetailsScreen, CustomerSecurityScreen, CustomerPrivacyScreen, CustomerLogoutScreen } from '../screens/customer/CustomerProfileScreen';
 
 const publicScreens = { login: Login, register: Register, recovery: Recovery };
 
@@ -73,10 +79,17 @@ const customerScreens = {
   search: CustomerSearch,
   map: CustomerMap,
   purchases: CustomerPurchases,
+  favorites: CustomerFavorites,
   profile: CustomerProfile,
+  'profile-details': CustomerDetailsScreen,
+  'profile-security': CustomerSecurityScreen,
+  'profile-notifications': CustomerPromotionPreferences,
+  notifications: CustomerNotifications,
+  'profile-privacy': CustomerPrivacyScreen,
+  'profile-logout': CustomerLogoutScreen,
 };
 
-const privateScreens = { home: Home, branch: Branch, settings: Settings, panel: Panel, alerts: Alerts, tokens: Tokens, logs: Logs, people: People, 'map-draft': MapDraft, 'map-published': PublishedMap, approve: Approve, gateway: Gateway,
+const privateScreens = { home: Home, branch: Branch, 'branch-edit': EditBranch, settings: Settings, panel: Panel, alerts: Alerts, tokens: Tokens, logs: Logs, people: People, 'map-draft': MapDraft, 'map-published': PublishedMap, approve: Approve, gateway: Gateway,
   'settings-profile': ProfileSettings, 'settings-notifications': NotificationsSettings, 'settings-security': SecuritySettings, 'settings-logout': Logout,
   'confirm-device': ConfirmDevice, 'camera-detail': CameraDetail, devices: Devices, 'add-device': AddDevice, 'registered-devices': RegisteredDevices, guide: GuideNode, 'guide-old': Guide,
   'preparing-search': PreparingSearch, searching: Searching, 'device-found': DeviceFound, 'add-camera': AddCamera,
@@ -84,7 +97,7 @@ const privateScreens = { home: Home, branch: Branch, settings: Settings, panel: 
   'confirm-error': ConfirmError, 'aforo-detail': AforoDetail, 'edit-aforo': EditAforo, 'aforo-updated': AforoUpdated,
   'edit-device': EditDevice, 'device-updated': DeviceUpdated, 'delete-device': DeleteDevice,
   'edit-light': EditLight, 'add-light': AddLight, 'test-light': TestLight,
-  'light-updated': LightUpdated, 'light-added': LightAdded, products: Products, shelves: Shelves,
+  'light-updated': LightUpdated, 'light-added': LightAdded, products: Products, promotions: Promotions, shelves: Shelves,
   'shelf-states': ShelfStates, thresholds: Thresholds,
   'test-product-light': TestProductLight, 'shelf-zones': ShelfZones,
   calibration: Calibration, 'device-diagnostics': Diagnostics };
@@ -98,12 +111,13 @@ function PublicNavigator() {
 }
 
 function CustomerNavigator() {
+  const { accessToken } = useAuth();
   const [route, setRoute] = useState('home');
   const [params, setParams] = useState(null);
   const [history, setHistory] = useState([]);
-  const go = (next, nextParams) => {
+  const go = (next, nextParams, returnParams) => {
     if (next === route) return;
-    setHistory((h) => [...h, route]);
+    setHistory((h) => [...h, { route, params: returnParams || params }]);
     setParams(nextParams || null);
     setRoute(customerScreens[next] ? next : 'home');
   };
@@ -115,11 +129,13 @@ function CustomerNavigator() {
     }
     const prev = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
-    setRoute(customerScreens[prev] ? prev : 'home');
-    setParams(null);
+    setRoute(customerScreens[prev.route] ? prev.route : 'home');
+    setParams(prev.params);
   };
   const Screen = customerScreens[route] || CustomerHome;
-  return <Screen key={route} go={go} back={back} params={params} />;
+  return <CustomerInboxProvider accessToken={accessToken}>
+    <Screen key={route} go={go} back={back} params={params} />
+  </CustomerInboxProvider>;
 }
 
 function StaffNavigator() {
@@ -146,7 +162,7 @@ export function AppNavigator() {
 
   const isCustomer = user?.role?.toLowerCase() === 'customer';
   if (isCustomer) {
-    return <CustomerNavigator />;
+    return <CustomerNavigator key={`${user?.id}:${user?.organization_id}`} />;
   }
 
   return (

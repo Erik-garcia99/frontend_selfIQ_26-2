@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createRequire, Module } from 'node:module';
@@ -21,9 +22,9 @@ test('ON/OFF requiere respuesta explícita, no se inventa apagado por error o ex
   assert.equal(guideIsOpen({ status: 'pending' }), true);
   assert.equal(guideIsOpen({ status: 'active' }), true);
   assert.equal(guideIsOpen({ status: 'cancelled' }), false);
-  assert.match(model.guideControlError({ status: 404, message: 'guide_association_missing' }), /asociación de guía/);
-  assert.match(model.guideControlError({ status: 404, message: 'Not Found' }), /Actualiza el backend/);
-  assert.match(model.guideControlError({ status: 503, message: 'guide_capabilities_missing' }), /no ha registrado los canales/);
+  assert.match(model.guideControlError({ status: 404, message: 'guide_association_missing' }), /luz asociada/);
+  assert.match(model.guideControlError({ status: 404, message: 'Not Found' }), /no está disponible/);
+  assert.match(model.guideControlError({ status: 503, message: 'guide_capabilities_missing' }), /aún no confirmó sus canales/);
 });
 
 test('polling serializado, termina en OFF y descarta respuestas tras salir', async () => {
@@ -87,6 +88,7 @@ const ui = {
   Primary: ({ children, disabled }) => React.createElement('button', { disabled }, children),
   ErrorNotice: ({ message }) => message,
   LoadState: ({ children }) => children,
+  Status: ({ label }) => React.createElement('span', null, label),
   useDevices: () => ({ draft: {}, branchId: 'branch' }),
   useData: operation => {
     assert.equal(operation, 'listGuideAssociations'); // No catálogo, estantes ni ROI.
@@ -115,6 +117,9 @@ function load(react = React) {
   mod.require = id => {
     if (id === 'react') return react;
     if (id === './DeviceUI') return ui;
+    if (id === './GuideUI') return ui;
+    if (id === 'react-native') return { View: wrap };
+    if (id === '../../theme/guide') return { guideStyles: {} };
     if (id === './guideControl') return model;
     if (id === '../../context/AuthContext') return { useAuth: () => ({ accessToken: 'token' }) };
     if (id === '../../services/guideService') return service;
@@ -137,8 +142,8 @@ test('el control lista asociaciones y LED, nunca productos sin LED ni zonas de c
   assert.ok(html.includes('Control de LED'));
   assert.ok(html.includes('Agua'));
   assert.ok(html.includes('LED 3'));
-  assert.ok(html.includes('ON · Encender LED 3'));
-  assert.ok(html.includes('OFF · Apagar LED 3'));
+  assert.ok(html.includes('Encender'));
+  assert.ok(html.includes('Apagar'));
   assert.ok(html.includes('Sin consultar'));
   const node = renderToStaticMarkup(React.createElement(Control, { ...props, nodeId: 'node-1' }));
   assert.ok(node.includes('Agua'));
@@ -147,7 +152,7 @@ test('el control lista asociaciones y LED, nunca productos sin LED ni zonas de c
 
 function button(tree, label) {
   if (!tree || typeof tree !== 'object') return null;
-  if (tree.type === ui.Primary && React.Children.toArray(tree.props.children).join('') === label) return tree.props;
+    if (tree.type === ui.Primary && (tree.props.accessibilityLabel === label || React.Children.toArray(tree.props.children).join('') === label)) return tree.props;
   for (const child of React.Children.toArray(tree.props?.children)) {
     const found = button(child, label);
     if (found) return found;
@@ -184,12 +189,12 @@ test('ON permite varias sesiones simultáneas y cada OFF apaga la suya', async (
   await button(screen(), 'ON · Encender LED 1').onPress();
   assert.equal(onCalls.length, 2);
   assert.equal(onCalls[1].productId, 'p2');
-  assert.ok(renderToStaticMarkup(screen()).includes('Estado: ON'));
+  assert.ok(renderToStaticMarkup(screen()).includes('Estado: Encendido'));
   assert.equal(button(screen(), 'OFF · Apagar LED 3').disabled, false);
   assert.equal(button(screen(), 'OFF · Apagar LED 1').disabled, false);
   await button(screen(), 'OFF · Apagar LED 3').onPress();
   assert.equal(offCalls[0].requestId, 'session-p1');
-  assert.ok(renderToStaticMarkup(screen()).includes('Estado: OFF'));
+  assert.ok(renderToStaticMarkup(screen()).includes('Estado: Apagado'));
   assert.equal(button(screen(), 'OFF · Apagar LED 1').disabled, false);
   await button(screen(), 'OFF · Apagar LED 1').onPress();
   assert.equal(offCalls[1].requestId, 'session-p2');
@@ -201,7 +206,7 @@ test('OFF sin confirmación no muestra OFF ni libera ese canal', async () => {
   offResponse = { id: 'session-p1', status: 'active', closing: true, light: 'unknown' };
   await button(screen(), 'OFF · Apagar LED 3').onPress();
   assert.ok(renderToStaticMarkup(screen()).includes('Estado: Apagando'));
-  assert.ok(!renderToStaticMarkup(screen()).includes('Estado: OFF'));
+  assert.ok(!renderToStaticMarkup(screen()).includes('Estado: Apagado'));
   assert.equal(button(screen(), 'ON · Encender LED 3').disabled, true);
   offResponse = null;
 });

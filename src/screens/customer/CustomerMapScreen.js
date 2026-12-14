@@ -1,67 +1,46 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { ClientScreen, Head, Info, Primary, SectionLabel } from '../../components/layout';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { ClientBottomNav, Primary } from '../../components/layout';
 import { useAuth } from '../../context/AuthContext';
-import { getCustomerBranches, getCustomerShelves } from '../../services/customerService';
-import { colors as C } from '../../theme/colors';
+import { getCustomerShelves } from '../../services/customerService';
+import { MapHeader, MapPage } from '../../components/maps/MapUI';
 import PublishedMap from '../../components/maps/PublishedMap';
+import BranchSelector from '../../components/BranchSelector';
+import { useCustomerBranches } from '../../utils/useCustomerBranches';
+import { customerMapStyles as S } from '../../theme/customerMap';
 
 export default function CustomerMapScreen({ go, back, params }) {
   const { accessToken } = useAuth();
 
-  const [branches, setBranches] = useState([]);
-  const [selectedBranchId, setSelectedBranchId] = useState(params?.branchId || null);
-  const [loadingBranches, setLoadingBranches] = useState(true);
+  const branchState = useCustomerBranches(accessToken, params?.branchId);
+  const { branches, branchId: selectedBranchId, loadingBranches, branchError, reloadBranches } = branchState;
 
   const [shelves, setShelves] = useState([]);
+  const [shelfBranchId, setShelfBranchId] = useState(null);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loadingShelves, setLoadingShelves] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(false);
   const [mapGestureActive, setMapGestureActive] = useState(false);
   const shelfRequest = useRef({ id: 0 });
-
-  // Cargar sucursales
-  useEffect(() => {
-    if (!accessToken) return;
-    let isCurrent = true;
-    getCustomerBranches(accessToken, { page: 1, pageSize: 5 })
-      .then((data) => {
-        if (!isCurrent) return;
-        const items = data.items || [];
-        setBranches(items);
-        if (items.length > 0) {
-          const requested = params?.branchId;
-          setSelectedBranchId((prev) => prev
-            || (requested && items.some(item => item.id === requested) ? requested : items[0].id));
-        }
-      })
-      .catch((err) => {
-        if (!isCurrent) return;
-        setError(err.message || 'No se pudieron cargar las sucursales.');
-      })
-      .finally(() => {
-        if (isCurrent) setLoadingBranches(false);
-      });
-    return () => { isCurrent = false; };
-  }, [accessToken, params?.branchId]);
 
   const loadShelves = useCallback(async (branchId, pageNum, append) => {
     if (!accessToken || !branchId) return;
     const request = ++shelfRequest.current.id;
     if (append) setLoadingMore(true); else setLoadingShelves(true);
-    setError(null);
+    setError(false);
     try {
       const data = await getCustomerShelves(accessToken, branchId, { page: pageNum, pageSize: 5 });
       if (request !== shelfRequest.current.id) return;
       const items = data.items || [];
       setShelves((prev) => (append ? [...prev, ...items] : items));
+      setShelfBranchId(branchId);
       setPage(data.page || pageNum);
       setTotalPages(data.total_pages || 1);
-    } catch (err) {
+    } catch {
       if (request !== shelfRequest.current.id) return;
-      setError(err.message || 'No se pudieron cargar los estantes.');
+      setError(true);
     } finally {
       if (request === shelfRequest.current.id) {
         if (append) setLoadingMore(false); else setLoadingShelves(false);
@@ -84,95 +63,71 @@ export default function CustomerMapScreen({ go, back, params }) {
     return () => { isCurrent = false; requestScope.id++; };
   }, [selectedBranchId, loadShelves]);
 
+  const selectedBranch = branches.find(item => item.id === selectedBranchId);
   const highlightedShelfId = params?.shelfId;
+  const currentShelves = shelfBranchId === selectedBranchId ? shelves : [];
 
-  return (
-    <ClientScreen go={go} active="map" scrollEnabled={!mapGestureActive}>
-      <Head back="Volver" onBack={back} big title="Mapa y estantes" subtitle="Distribución publicada y lista de ubicaciones" />
+  return <MapPage go={go} active="map" nav={ClientBottomNav} styles={S}
+    scrollEnabled={!mapGestureActive}>
+    <MapHeader title="Mapa y estantes" subtitle={selectedBranch?.name}
+      back={highlightedShelfId ? 'Buscar' : 'Volver'} plainBack={!highlightedShelfId} onBack={back} />
 
-      {loadingBranches ? (
-        <View style={{ marginTop: 16 }}><ActivityIndicator color={C.navy} /></View>
-      ) : branches.length > 1 ? (
-        <View style={{ marginTop: 16, gap: 8 }}>
-          <SectionLabel>Sucursal</SectionLabel>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {branches.map((b) => (
-              <Pressable
-                key={b.id}
-                onPress={() => setSelectedBranchId(b.id)}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  borderRadius: 16,
-                  borderWidth: 1,
-                  borderColor: selectedBranchId === b.id ? C.navy : C.border,
-                  backgroundColor: selectedBranchId === b.id ? C.navy : C.field,
-                }}
-              >
-                <Text style={{ color: selectedBranchId === b.id ? '#fff' : C.text, fontSize: 13 }}>{b.name}</Text>
-              </Pressable>
-            ))}
-          </View>
+    <BranchSelector appearance="home" {...branchState} />
+    {branchError ? <View style={S.noticeError}>
+      <Text style={S.errorText}>No pudimos cargar las tiendas.</Text>
+      <Primary variant="light" onPress={reloadBranches}>Reintentar</Primary>
+    </View> : null}
+    {!loadingBranches && !branchError && !branches.length ? <View style={S.notice}>
+      <Text style={S.detail}>No hay tiendas disponibles.</Text>
+    </View> : null}
+
+    {selectedBranchId ? <PublishedMap branchId={selectedBranchId} accessToken={accessToken}
+      appearance="customer" highlightedShelfId={highlightedShelfId} onGestureActive={setMapGestureActive} /> : null}
+
+    {selectedBranchId ? <>
+      <Text accessibilityRole="header" style={S.sectionTitle}>Lista de estantes</Text>
+      {error ? <View style={S.noticeError}>
+        <Text style={S.errorText}>No pudimos cargar los estantes. Revisa tu conexión e intenta de nuevo.</Text>
+        <Primary variant="light" onPress={() => loadShelves(selectedBranchId, 1, false)}>Reintentar</Primary>
+      </View> : null}
+
+      {loadingShelves || (shelfBranchId !== selectedBranchId && !error) ? (
+        <ActivityIndicator accessibilityLabel="Cargando estantes" />
+      ) : currentShelves.length === 0 && !error && !loadingBranches ? (
+        <View style={S.notice}>
+          <Text style={S.detail}>Esta sucursal aún no tiene estantes registrados.</Text>
         </View>
-      ) : null}
-
-      {selectedBranchId ? <PublishedMap branchId={selectedBranchId} accessToken={accessToken}
-        highlightedShelfId={highlightedShelfId} onGestureActive={setMapGestureActive} /> : null}
-      <SectionLabel>Lista de estantes</SectionLabel>
-      {error ? (
-        <View style={{ marginTop: 16 }}>
-          <Info title="No pudimos cargar" text={error} />
-          <Primary onPress={() => loadShelves(selectedBranchId, 1, false)}>Reintentar</Primary>
-        </View>
-      ) : null}
-
-      {loadingShelves ? (
-        <View style={{ marginTop: 16 }}><ActivityIndicator color={C.navy} /></View>
-      ) : shelves.length === 0 && !error ? (
-        <View style={{ marginTop: 16 }}>
-          <Info title="Sin estantes" text="Esta sucursal aún no tiene estantes registrados." />
-        </View>
-      ) : (
-        <View style={{ marginTop: 16, gap: 12 }}>
-          {shelves.map((shelf) => {
+      ) : !error ? (
+        <View style={S.group}>
+          {currentShelves.map((shelf, index) => {
             const highlighted = highlightedShelfId && String(highlightedShelfId) === String(shelf.id);
-            return (
-              <View
-                key={shelf.id}
-                style={{
-                  borderWidth: highlighted ? 2 : 1,
-                  borderColor: highlighted ? C.navy : C.border,
-                  borderRadius: 12,
-                  padding: 12,
-                  backgroundColor: C.field,
-                }}
-              >
-                <Text style={{ fontSize: 16, fontWeight: '600', color: C.text }}>{shelf.name}</Text>
+            return <View key={shelf.id} style={[S.row, index > 0 && S.separator]}>
+              <View style={[S.shelf, highlighted && S.selected]}>
+                <Text style={S.name}>{shelf.name}</Text>
                 {shelf.location ? (
-                  <Text style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>{shelf.location}</Text>
+                  <Text style={S.detail}>{shelf.location}</Text>
                 ) : (
-                  <Text style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>Sin ubicación registrada</Text>
+                  <Text style={S.detail}>Sin ubicación registrada</Text>
                 )}
-                <Text style={{ fontSize: 13, color: C.text, marginTop: 8 }}>
+                <Text style={S.count}>
                   {shelf.product_count} producto{shelf.product_count === 1 ? '' : 's'}
                   {shelf.guide_count > 0 ? ` · ${shelf.guide_count} con guía` : ''}
                 </Text>
-                <View style={{ marginTop: 8 }}>
-                  <Primary variant="light" onPress={() => go('search', { shelfId: shelf.id })}>
-                    Ver productos de este estante
-                  </Primary>
-                </View>
               </View>
-            );
+              <Primary variant="light" onPress={() => go('search', { shelfId: shelf.id, branchId: selectedBranchId })}>
+                Ver productos de este estante
+              </Primary>
+            </View>;
           })}
 
-          {page < totalPages ? (
-            <Primary loading={loadingMore} onPress={() => loadShelves(selectedBranchId, page + 1, true)}>
+          {page < totalPages && !error ? (
+            <Primary variant="light" loading={loadingMore}
+              onPress={() => loadShelves(selectedBranchId, page + 1, true)}>
               Cargar más estantes
             </Primary>
           ) : null}
         </View>
-      )}
-    </ClientScreen>
-  );
+      ) : null}
+    </> : null}
+  </MapPage>;
 }

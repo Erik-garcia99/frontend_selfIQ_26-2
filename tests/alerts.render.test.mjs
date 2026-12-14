@@ -23,11 +23,13 @@ function loadSource(filename) {
   mod.paths = Module._nodeModulePaths(dirname(filename));
   mod.require = (id) => {
     if (id === 'react-native') return require('react-native-web');
+    if (id === 'react-native-svg') return { __esModule: true, default: 'svg', Path: 'path' };
     if (!id.startsWith('.')) return require(id);
     let path = resolve(dirname(filename), id);
     if (!extname(path)) path += '.js';
-    if (path.endsWith('/context/DeviceContext.js')) return { useDevices: () => ({ branchId: 'test-branch' }) };
+    if (path.endsWith('/context/DeviceContext.js')) return { useDevices: () => ({ branchId: 'test-branch', branches: [{ id: 'test-branch', name: 'Tienda Centro' }] }) };
     if (path.endsWith('/context/AuthContext.js')) return { useAuth: () => ({}) };
+    if (path.endsWith('/utils/useAlertBadge.js')) return { useAlertBadge: () => ({ count: 0, markSeen: () => {} }) };
     if (/\.(png|jpg|jpeg)$/.test(path)) return { uri: 'test-asset.png', width: 24, height: 24 };
     return loadSource(path);
   };
@@ -60,7 +62,7 @@ for (const [view, [frame, title]] of Object.entries(alertViews)) {
     assert.ok(html.includes(title), view);
     assert.ok(html.includes('Vista previa · Datos de ejemplo'), view);
     assert.ok(html.includes('Salir de la vista previa'), view);
-    for (const tab of ['Inicio', 'Panel', 'Alertas', 'Ajustes']) assert.ok(html.includes(tab), tab);
+    for (const tab of ['Inicio', 'Tienda', 'Alertas', 'Cuenta']) assert.ok(html.includes(tab), tab);
   });
 }
 
@@ -86,11 +88,12 @@ const live = (props = {}) => renderToStaticMarkup(React.createElement(LiveAlerts
 test('bandeja de producción distingue carga, error, sin sucursal y vacío', () => {
   assert.ok(live().includes('Cargando alertas'));
   assert.ok(live({ branchId: '' }).includes('Selecciona una sucursal'));
-  assert.ok(live({ error: 'Error de permisos' }).includes('Error de permisos'));
+  assert.ok(live({ error: 'HTTP 500' }).includes('No pudimos actualizar'));
+  assert.equal(live({ error: 'HTTP 500' }).includes('HTTP 500'), false);
   const html = live({ result: { items: [], sources: {} } });
-  assert.ok(html.includes('Sin alertas registradas para este filtro'));
-  assert.ok(html.includes('Una bandeja vacía no significa que estén normales'));
-  assert.ok(html.includes('El productor visual aún no confirmó ninguna evaluación'));
+  assert.ok(html.includes('Sin alertas para esta selección'));
+  assert.ok(html.includes('Una lista vacía no confirma que todo esté bien'));
+  assert.ok(html.includes('Revisión incompleta'));
   for (const excluded of ['Mapa de calor', 'Pedido sugerido', 'Ver diseño con datos de ejemplo', '8 alertas abiertas']) {
     assert.equal(html.includes(excluded), false, excluded);
   }
@@ -103,7 +106,7 @@ test('bandeja renderiza filas persistidas sin inventar ocupación ni stock', () 
     metadata: { node_name: 'Nodo registrado' },
   }] } });
   assert.ok(html.includes('No llegó presencia'));
-  assert.ok(html.includes('Reconocer alerta'));
+  assert.ok(html.includes('Marcar como vista'));
   assert.ok(html.includes('Nodo registrado'));
   assert.equal(html.includes('Ocupación visual'), false);
   assert.equal(html.includes('24 unidades'), false);
@@ -121,5 +124,34 @@ test('ubicaciones son lista de configuración, no plano ni prueba de conexión',
 
 test('monitor fallido no se presenta como evaluación normal', () => {
   const html = live({ result: { items: [], monitor: { error: true } } });
-  assert.ok(html.includes('El monitor de heartbeat falló'));
+  assert.ok(html.includes('Revisión incompleta'));
+  assert.ok(live({ checksVisible: true, result: { items: [], monitor: { error: true } } }).includes('No se pudo completar la revisión.'));
+});
+
+test('R3 oculta filtros técnicos y diagnósticos hasta pedirlos', () => {
+  const html = live({ result: { items: [] } });
+  for (const text of ['Pendientes', 'Historial', 'Resueltas', 'Filtrar', 'Tienda Centro']) assert.ok(html.includes(text));
+  for (const text of ['UUID', 'ISO', 'heartbeat', 'backend', 'Desde', 'Código del equipo', 'Sin comprobación reciente.']) {
+    assert.equal(html.includes(text), false, text);
+  }
+  assert.ok(live({ filtersVisible: true }).includes('Filtrar alertas'));
+  assert.ok(live({ checksVisible: true, result: { items: [] } }).includes('Sin comprobación reciente.'));
+});
+
+test('R3 muestra urgentes pendientes antes de vistas, sin inventar totales', () => {
+  const html = live({ result: { items: [
+    { id: 'old', status: 'acknowledged', severity: 'critical', alert_type: 'environment', message: 'Ya vista' },
+    { id: 'new', status: 'open', severity: 'critical', alert_type: 'battery_low', message: 'Revisar primero' },
+  ] } });
+  assert.ok(html.indexOf('Revisar primero') < html.indexOf('Ya vista'));
+  assert.ok(html.includes('2 alertas en esta página'));
+});
+
+test('los apartados desplegables usan el icono de información elegido, no flechas de navegación', () => {
+  const html = live({ result: { items: [] } });
+  for (const path of ['M7 6h10', 'M4 12h16', 'M7 12h13', 'M7 18h10']) {
+    assert.equal((html.match(new RegExp(`d="${path}"`, 'g')) || []).length, 2);
+  }
+  assert.equal(html.includes('M17 7l-10 10'), false);
+  assert.ok(html.includes('width="18" height="18"'));
 });

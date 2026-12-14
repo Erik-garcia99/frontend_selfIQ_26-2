@@ -1,6 +1,6 @@
 import Svg, { Ellipse, G, Line, Path, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 import { colors as C } from '../../theme/colors';
-import { mapElementLabel, mapResizeHandles, mapTransform } from '../../utils/mapViewport';
+import { mapElementLabel, mapResizeHandles, mapFigureHandles, mapTransform } from '../../utils/mapViewport';
 
 // Dibujo puro, compartible con futuros modos de consulta y edición.
 export function MapSymbol({ element, strokeWidth }) {
@@ -26,7 +26,7 @@ export function MapSymbol({ element, strokeWidth }) {
   return <Rect {...common} width={w} height={h} />;
 }
 
-export default function MapScene({ document, viewport, camera, selectedId, resizeHandles = false }) {
+export default function MapScene({ document, viewport, camera, selectedId, resizeHandles = false, cornerActions = false }) {
   const { scale, left, top } = mapTransform(document, viewport, camera);
   const stroke = 1.5 / scale;
   return <Svg width={viewport.width} height={viewport.height} viewBox={`0 0 ${viewport.width} ${viewport.height}`}>
@@ -58,7 +58,8 @@ export default function MapScene({ document, viewport, camera, selectedId, resiz
       })}
     </G>
     {resizeHandles ? <G>
-      {mapResizeHandles(document, viewport, camera, selectedId).map(handle => <G key={handle.id}>
+      {(cornerActions ? mapFigureHandles(document, viewport, camera, selectedId).filter(handle => handle.action === 'resize')
+        : mapResizeHandles(document, viewport, camera, selectedId)).map(handle => <G key={handle.id}>
         <Line x1={handle.corner.x} y1={handle.corner.y} x2={handle.x} y2={handle.y}
           stroke="#006b65" strokeWidth={1.5} />
         <Ellipse cx={handle.x} cy={handle.y} rx={11} ry={11} fill="#006b65" stroke="#fff" strokeWidth={2} />

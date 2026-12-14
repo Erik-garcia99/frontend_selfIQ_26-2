@@ -35,6 +35,15 @@ export const peopleService = {
   customerPurchases({ branchId, userId, accessToken }) {
     return apiRequest(`${root(branchId)}/customers/${id(userId)}/purchases`, { accessToken });
   },
+  customerFavorites({ branchId, userId, accessToken, page = 1, pageSize = 5 }) {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    return apiRequest(`${root(branchId)}/customers/${id(userId)}/favorites?${params}`, { accessToken });
+  },
+  resetEmployeePassword({ branchId, userId, accessToken, newPassword }) {
+    return apiRequest(`${root(branchId)}/employees/${id(userId)}/reset-password`, {
+      method: 'POST', accessToken, body: { new_password: newPassword },
+    });
+  },
 
   listSuppliers({ branchId, accessToken, includeInactive = false }) {
     return apiRequest(`${root(branchId)}/suppliers${includeInactive ? '?include_inactive=true' : ''}`, { accessToken });

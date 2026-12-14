@@ -1,6 +1,12 @@
-import { Shell, Copy, LoadState, useData, useDevices, Primary, Info, SectionLabel, deviceLabel } from './DeviceUI';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useData, useDevices, deviceLabel, statusLabel } from './DeviceUI';
+import { Shell, Copy, LoadState, Primary, Info, SectionLabel, GuideMetadata, Status, confirmDiscard } from './GuideUI';
+import DetailsIcon from '../../components/DetailsIcon';
+import { guideStyles as G } from '../../theme/guide';
+import { shelvesStyles as S } from '../../theme/shelves';
 
-export default function GuideNodeScreen({ go }) {
+export default function GuideNodeScreen({ go: navigate }) {
   const d = useDevices();
   const device = d.device;
   const lightsState = useData('getGuide', { deviceId: device?.id });
@@ -9,6 +15,10 @@ export default function GuideNodeScreen({ go }) {
   const lights = lightsState.data?.lights || [];
   const rows = associations.data || [];
   const channels = channelsState.data || [];
+  const [expanded, setExpanded] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const ready = [lightsState, channelsState, associations].every(state => !state.loading && !state.error);
   const configured = channels.filter(channel => lights.some(light => light.channel === channel.id));
   const assigned = configured.filter(channel => {
     const light = lights.find(item => item.channel === channel.id);
@@ -16,45 +26,57 @@ export default function GuideNodeScreen({ go }) {
   });
 
   function configure(channel) {
-    d.setDraft({ name: `Luz ${channel.id + 1}`, shelfId: null, channel: channel.id, mode: 'add' });
-    go('add-light');
+    go('add-light', undefined, () => d.setDraft({ name: `Luz ${channel.id + 1}`, shelfId: null, channel: channel.id, mode: 'add' }));
+  }
+  function go(route, params, prepare) {
+    if (busy) return;
+    confirmDiscard(dirty, () => { prepare?.(); navigate(route, params); });
   }
 
-  return <Shell go={go} title={deviceLabel(device)} back="registered-devices">
-    <Info title="Guía LED">
-      Cada número corresponde a un LED físico de este ESP32. Asignar otro producto no mueve el LED: comprueba que esté junto al producto correcto.
-    </Info>
+  return <Shell go={go} title={deviceLabel(device)} back="registered-devices" busy={busy}>
+    {!device?.id ? <Info title="Selecciona una guía" /> : <>
+    <LoadState state={lightsState}>
+      <Status label={statusLabel(lightsState.data)} offline={lightsState.data?.online === false} />
+    </LoadState>
+    <Primary disabled={!ready || !assigned.length || busy} onPress={() => go('test-product-light', undefined, () => {
+      d.setDraft({ controlNodeId: device.id, controlBack: 'guide' });
+    })}>Control de LED · ON / OFF</Primary>
     <LoadState state={channelsState}><LoadState state={lightsState}><LoadState state={associations}>
-      <Copy>{`${channels.length} LED · ${assigned.length} ocupados · ${configured.length - assigned.length} configurados sin producto · ${channels.length - configured.length} sin configurar`}</Copy>
+      <SectionLabel>Luces</SectionLabel>
+      <Copy>{`${channels.length} ${channels.some(channel => channel.declared === false) ? 'canales previstos' : 'LED'} · ${assigned.length} con producto`}</Copy>
       {channels.some(channel => channel.declared === false) &&
-        <Info>El nodo aún no informa su capacidad. Se muestran los 8 canales previstos; el encendido requiere que el firmware confirme los canales reales.</Info>}
-      <SectionLabel>LED de este nodo</SectionLabel>
+        <Status warning label="La guía aún no confirmó sus canales." />}
       {channels.map(channel => {
         const light = lights.find(item => item.channel === channel.id);
         const products = light ? rows.filter(row => row.guidePointId === light.id) : [];
-        return <Info key={channel.id} title={`LED ${channel.id + 1} · ${!light ? 'Sin configurar' : products.length ? 'Ocupado' : 'Sin producto'}`}>
-          {light ? <>
-            <Copy>{`${light.name} · ${light.shelfName || 'Sin estante asignado'}`}</Copy>
-            <Copy>{products.length ? products.map(row => `${row.productName}${row.sku ? ` (${row.sku})` : ''}`).join(', ') : 'Ningún producto asociado.'}</Copy>
+        const open = expanded === channel.id;
+        return <View key={channel.id} style={G.channel}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Ver LED ${channel.id + 1}`} disabled={busy}
+            accessibilityState={{ expanded: open }} onPress={() => setExpanded(open ? null : channel.id)}
+            style={({ pressed }) => [G.channelHead, pressed && S.pressed]}>
+            <View style={G.body}>
+              <Text style={G.title}>{`LED ${channel.id + 1}${light?.name ? ` · ${light.name}` : ''}`}</Text>
+              <Text style={G.copy}>{!light ? 'Sin configurar' : products.length ? products.map(row => row.productName).join(', ') : 'Sin producto'}</Text>
+              {light?.shelfName ? <Text style={G.copy}>{light.shelfName}</Text> : null}
+            </View>
+            <DetailsIcon />
+          </Pressable>
+          {open ? <View style={G.channelActions}>{light ? <>
             <Primary variant="light" onPress={() => {
-              // La asignación producto↔LED vive ahora en el hub de la repisa.
-              if (light.shelfId) d.setDraft({ shelfId: light.shelfId });
-              go('shelves', light.shelfId ? { shelfId: light.shelfId } : undefined);
+              go('shelves', light.shelfId ? { shelfId: light.shelfId } : undefined, () => {
+                if (light.shelfId) d.setDraft({ shelfId: light.shelfId });
+              });
             }}>
               {products.length ? 'Cambiar producto en la repisa' : 'Asignar producto en la repisa'}
             </Primary>
-            <Primary variant="light" onPress={() => { d.setDraft({ ...light, mode: 'edit' }); go('edit-light'); }}>Editar nombre / estante</Primary>
-          </> : <Primary disabled={!channel.available} onPress={() => configure(channel)}>Configurar LED {channel.id + 1}</Primary>}
-        </Info>;
+            <Primary variant="light" onPress={() => go('edit-light', undefined, () => d.setDraft({ ...light, mode: 'edit' }))}>Editar luz</Primary>
+          </> : <Primary disabled={!channel.available} onPress={() => configure(channel)}>Configurar LED {channel.id + 1}</Primary>}</View> : null}
+        </View>;
       })}
-      {configured.length === channels.length && channels.length > 0 &&
-        <Info>Todos los LED están configurados. Para reutilizar uno, elige “Cambiar o quitar producto”; no necesitas agregar otra luz.</Info>}
+      {!channels.length ? <Info title="No hay luces disponibles" /> : null}
     </LoadState></LoadState></LoadState>
-    <Primary variant="light" disabled={!assigned.length} onPress={() => {
-      d.setDraft({ controlNodeId: device.id, controlBack: 'guide' });
-      go('test-product-light');
-    }}>Control de LED · ON / OFF</Primary>
-    <Primary variant="light" onPress={() => go('edit-device')}>Editar nodo</Primary>
-    <Primary variant="danger" onPress={() => go('delete-device')}>Eliminar nodo</Primary>
+    <GuideMetadata key={`${d.branchId}:${device.id}`} device={device} onBusy={setBusy} onDirty={setDirty} />
+    <Primary variant="danger" disabled={busy} onPress={() => go('delete-device')}>Eliminar guía</Primary>
+    </>}
   </Shell>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MAP_PALETTE } from '../../utils/mapEditor';
 import { colors as C } from '../../theme/colors';
+import { accountTokens as T } from '../../theme/account';
 
 export default function MapPalette({ disabled, onAdd, onDrop, onGestureActive }) {
   const [type, setType] = useState('rectangle');
@@ -71,9 +72,9 @@ const styles = StyleSheet.create({
   palette: { gap: 8 },
   title: { color: C.navy, fontSize: 17, fontWeight: '700' },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  button: { minHeight: 44, minWidth: 44, padding: 10, justifyContent: 'center',
-    borderWidth: 1, borderColor: C.border, borderRadius: 10, backgroundColor: '#fff' },
-  selected: { borderColor: '#006b65', backgroundColor: '#e0f3ef' },
+  button: { minHeight: 48, minWidth: 48, padding: 12, justifyContent: 'center',
+    borderWidth: 1, borderColor: T.border, borderRadius: 12, backgroundColor: T.surface },
+  selected: { borderColor: T.primary, backgroundColor: T.selected },
   drag: { borderStyle: 'dashed' },
   disabled: { opacity: 0.4 },
   text: { color: C.navy, fontWeight: '600' },

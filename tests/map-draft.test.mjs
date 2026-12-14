@@ -90,7 +90,7 @@ test('conflicto y falta de acceso no se presentan como guardado', () => {
 
 test('entrada móvil de edición protegida y guardado independiente de publicación', () => {
   const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-  assert.match(source('../src/screens/PanelScreen.js'), /access\.mapDraft.*Mapa del local/);
+  assert.match(source('../src/screens/PanelScreen.js'), /access\.mapDraft.*Editar mapa/);
   assert.match(source('../src/app/AppNavigator.js'), /'map-draft': MapDraft/);
   const screen = source('../src/screens/maps/MapDraftScreen.js');
   assert.match(screen, /if \(!canEditMap\(user\)\)/);

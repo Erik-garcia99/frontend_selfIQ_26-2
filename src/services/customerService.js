@@ -61,12 +61,13 @@ export async function getCustomerShelves(accessToken, branchId, { page = 1, page
     })),
   };
 }
-export async function getCustomerProducts(accessToken, branchId, { q = '', category = '', page = 1, pageSize = 20 } = {}) {
+export async function getCustomerProducts(accessToken, branchId, { q = '', category = '', page = 1, pageSize = 20, productId } = {}) {
   if (!branchId) throw new Error('Se requiere un identificador de sucursal.');
   const params = new URLSearchParams();
   if (page) params.set('page', String(page));
   if (pageSize) params.set('page_size', String(pageSize));
   if (q && q.trim()) params.set('q', q.trim());
   if (category && category.trim()) params.set('category', category.trim());
+  if (productId) params.set('product_id', productId);
   return apiRequest(`/customer/branches/${encodeURIComponent(branchId)}/products?${params}`, { accessToken });
 }

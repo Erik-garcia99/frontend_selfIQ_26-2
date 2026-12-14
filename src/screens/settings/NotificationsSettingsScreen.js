@@ -1,66 +1,82 @@
-import { useEffect, useState } from 'react';
-import { Screen, Head, Info, ToggleRow, Primary } from '../../components/layout';
-import { Message } from '../../components/ui';
-import { FeedbackDialog } from '../../components/FeedbackDialog';
+import { useEffect, useRef, useState } from 'react';
+import { Text } from 'react-native';
+import { AccountPage, AccountSection } from '../../components/account';
+import { AccountAction, AccountFeedback, AccountLoading, AccountToggle } from '../../components/accountOptions';
 import { useAuth } from '../../context/AuthContext';
 import { getNotificationPreferences, saveNotificationPreferences } from '../../services/settingsService';
 import { useAsyncAction } from '../../utils/useAsyncAction';
-import { describeError } from '../../utils/errorMessages';
-
-const LABELS = [
-  ['lowStock', 'Stock bajo'],
-  ['capacity', 'Aforo máximo'],
-  ['temperature', 'Temperatura fuera de rango'],
-  ['offline', 'Dispositivos sin conexión'],
-  ['sound', 'Sonido de notificaciones'],
-];
-
-const defaults = { lowStock: true, capacity: true, temperature: true, offline: true, sound: false };
+import { accountActionError, notificationLabels, preferencesChanged, validPreferences } from '../../utils/accountOptions';
+import { accountStyles as S } from '../../theme/account';
 
 export default function NotificationsSettingsScreen({ go }) {
-  const { accessToken } = useAuth();
-  const [prefs, setPrefs] = useState(defaults);
-  const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState(null);
-  const task = useAsyncAction();
+  const { user, accessToken } = useAuth();
+  return <NotificationsForm key={user?.id || 'preferences'} accessToken={accessToken} go={go} />;
+}
 
+export function NotificationsForm({ go, accessToken }) {
+  const [prefs, setPrefs] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [feedback, setFeedback] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const task = useAsyncAction();
+  const saving = useRef(false);
+  const mounted = useRef(false);
+  const token = useRef(accessToken);
+  useEffect(() => { token.current = accessToken; }, [accessToken]);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     let active = true;
-    getNotificationPreferences(accessToken)
-      .then((data) => { if (active) setPrefs(data); })
-      .catch((failure) => {
-        if (!active) return;
-        const info = describeError(failure);
-        setFeedback({ variant: 'error', ...info, actionLabel: 'Cerrar', onClose: () => setFeedback(null) });
-      })
-      .finally(() => { if (active) setLoading(false); });
+    getNotificationPreferences(token.current).then(data => {
+      if (!validPreferences(data)) throw new Error('invalid_preferences');
+      if (active) { setPrefs(data); setSaved(data); }
+    }).catch(failure => {
+      if (active) setLoadError(accountActionError(failure, 'No pudimos cargar tus preferencias. Intenta de nuevo.'));
+    }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [accessToken]);
+  }, [attempt]);
 
-  const toggle = (key) => (value) => setPrefs((old) => ({ ...old, [key]: value }));
-
-  const save = async () => {
-    const result = await task.run(() => saveNotificationPreferences(prefs, accessToken));
-    if (!result) {
-      const info = describeError(task.getFailure());
-      task.setError('');
-      return setFeedback({ variant: 'error', ...info, actionLabel: 'Corregir datos', onClose: () => setFeedback(null) });
-    }
-    setPrefs(result);
-    setFeedback({ variant: 'success', title: 'Preferencias guardadas', message: 'Tus avisos quedaron guardados en tu cuenta.',
-      hint: 'Se aplicarán cada vez que inicies sesión, en cualquier dispositivo.', actionLabel: 'Entendido', onClose: () => setFeedback(null) });
-  };
-
-  const busy = loading || task.loading;
-
-  return <Screen go={go} active="settings">
-    <Head title="Notificaciones" back="Ajustes" onBack={() => go('settings')} subtitle="Elige qué avisos quieres recibir de tu sucursal." />
-    <Info title="Avisos de SelfIQ">Personaliza las alertas que recibes en la aplicación. Se guardan en tu cuenta.</Info>
-    {LABELS.map(([key, label]) => <ToggleRow key={key} label={label} value={Boolean(prefs[key])} onValueChange={toggle(key)} disabled={busy} />)}
-    <Message error={task.error} />
-    <Primary loading={task.loading} disabled={loading} onPress={save}>Guardar preferencias</Primary>
-    <Info>Estas preferencias se aplican solo a tu cuenta y se sincronizan entre dispositivos.</Info>
-    <FeedbackDialog visible={Boolean(feedback)} variant={feedback?.variant} title={feedback?.title} message={feedback?.message}
-      code={feedback?.code} hint={feedback?.hint} actionLabel={feedback?.actionLabel} onClose={feedback?.onClose} />
-  </Screen>;
+  function retry() {
+    if (saving.current) return;
+    setLoading(true); setLoadError(''); setAttempt(value => value + 1);
+  }
+  function toggle(key, value) {
+    if (saving.current || loading || !validPreferences(prefs)) return;
+    setPrefs(previous => ({ ...previous, [key]: value })); setFeedback(null);
+  }
+  async function save() {
+    if (saving.current || loading || !preferencesChanged(prefs, saved)) return;
+    saving.current = true; setFeedback(null);
+    try {
+      const result = await task.run(() => saveNotificationPreferences(prefs, token.current));
+      if (!mounted.current) return;
+      if (!validPreferences(result)) {
+        setFeedback({ error: true, message: accountActionError(task.getFailure(), 'No pudimos confirmar los cambios. Tus preferencias siguen aquí para reintentar.') });
+        return;
+      }
+      setPrefs(result); setSaved(result);
+      setFeedback({ message: 'Preferencias guardadas.' });
+    } finally { saving.current = false; }
+  }
+  const busy = task.loading;
+  return <AccountPage title="Notificaciones" go={route => { if (!saving.current) go(route); }} back busy={busy}>
+    <Text style={S.detail}>Elige tus avisos. Se guardan en tu cuenta.</Text>
+    {loading ? <AccountLoading label="Cargando preferencias…" />
+      : loadError ? <>
+        <AccountFeedback message={loadError} error />
+        <AccountAction secondary onPress={retry}>Reintentar</AccountAction>
+      </> : validPreferences(prefs) ? <>
+        <AccountSection title="Avisos de tu tienda">
+          {notificationLabels.map(([key, label], index) => <AccountToggle key={key} label={label}
+            value={prefs[key]} disabled={busy} last={index === notificationLabels.length - 1}
+            onChange={value => toggle(key, value)} />)}
+        </AccountSection>
+        <AccountSection title="Sonido">
+          <AccountToggle label="Sonido de los avisos" value={prefs.sound} disabled={busy} last onChange={value => toggle('sound', value)} />
+        </AccountSection>
+        <AccountFeedback message={feedback?.message} error={feedback?.error} />
+        <AccountAction loading={busy} disabled={!preferencesChanged(prefs, saved)} onPress={save}>Guardar preferencias</AccountAction>
+      </> : null}
+  </AccountPage>;
 }

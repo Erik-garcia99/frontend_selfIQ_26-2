@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boundCamera, mapTransform, mapPoint, zoomMap, pickMapElement, touchFrame, mapElementLabel,
-  mapResizeHandles, pickMapResizeHandle } from '../src/utils/mapViewport.js';
+  mapResizeHandles, mapFigureHandles, pickMapResizeHandle } from '../src/utils/mapViewport.js';
 
 const document = { width: 200, height: 100, elements: [] };
 const viewport = { width: 320, height: 320 };
@@ -92,4 +92,29 @@ test('controles de esquina siguen giro y zoom, tienen margen táctil y dejan lib
     }
   }
   assert.deepEqual(mapResizeHandles(document, viewport, fit, 'missing'), []);
+});
+
+test('editor simplificado tiene dos puntos inferiores y acciones superiores, separados y dentro del visor', () => {
+  for (const rotation of [0, 30, 45, 90, 180, 270]) for (const zoom of [1, 2, 8]) for (const size of [1, 20]) {
+    const doc = { width: 100, height: 100, elements: [
+      { id: 'figure', x: 50 - size / 2, y: 50 - size / 2, width: size, height: size, rotation },
+    ] };
+    const camera = { zoom, x: 0, y: 0 };
+    const handles = mapFigureHandles(doc, viewport, camera, 'figure');
+    assert.deepEqual(handles.map(handle => handle.action), ['remove', 'duplicate', 'resize', 'resize']);
+    assert.ok(handles[0].y < handles[2].y);
+    assert.ok(handles[1].y < handles[3].y);
+    for (let i = 0; i < handles.length; i++) {
+      const handle = handles[i];
+      assert.ok(handle.x >= 24 && handle.x <= viewport.width - 24);
+      assert.ok(handle.y >= 24 && handle.y <= viewport.height - 24);
+      assert.equal(pickMapResizeHandle(doc, viewport, camera, 'figure', handle, true),
+        handle.action === 'resize' ? handle.id : null);
+      for (const other of handles.slice(i + 1)) {
+        assert.ok(Math.abs(handle.x - other.x) >= 48 || Math.abs(handle.y - other.y) >= 48);
+      }
+    }
+    assert.equal(pickMapResizeHandle(doc, viewport, camera, 'figure', { x: 160, y: 160 }, true), null);
+  }
+  assert.deepEqual(mapFigureHandles(document, viewport, fit, 'missing'), []);
 });

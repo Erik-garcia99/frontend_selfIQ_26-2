@@ -1,0 +1,33 @@
+import { StyleSheet } from 'react-native';
+import { homeTokens as T } from './home';
+
+export const cameraZonesStyles = StyleSheet.create({
+  center: { alignItems: 'center', gap: 12, padding: 20 },
+  muted: { color: T.secondary, fontSize: 14, lineHeight: 21 },
+  preview: { backgroundColor: T.soft, borderRadius: 24, overflow: 'hidden', aspectRatio: 4 / 3, position: 'relative' },
+  zone: { position: 'absolute', borderWidth: 2, borderRadius: 8, padding: 4, justifyContent: 'flex-start' },
+  zoneLabel: { color: T.text, fontSize: 12, fontWeight: '600', backgroundColor: T.surface, alignSelf: 'flex-start', borderRadius: 4, paddingHorizontal: 4 },
+  resizeHandle: { position: 'absolute', bottom: -12, right: -12, width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  resizeDot: { width: 24, height: 24, borderRadius: 12, backgroundColor: T.primary, borderWidth: 2, borderColor: T.surface },
+  delete: { position: 'absolute', top: 0, right: 0, width: 28, height: 28, borderRadius: 14, backgroundColor: T.errorInk, alignItems: 'center', justifyContent: 'center' },
+  deleteText: { color: T.onPrimary, fontSize: 14, fontWeight: '600' },
+  hint: { color: T.secondary, fontSize: 13, lineHeight: 20 },
+  panel: { backgroundColor: T.surface, borderRadius: 24, padding: 20, gap: 16 },
+  panelTitle: { color: T.text, fontSize: 18, lineHeight: 24, fontWeight: '600' },
+  row: { gap: 8 },
+  label: { color: T.secondary, fontSize: 14, lineHeight: 20 },
+  pickerButton: { minHeight: 48, justifyContent: 'center', backgroundColor: T.soft, borderRadius: 16, padding: 16 },
+  pickerText: { color: T.text, fontSize: 16, lineHeight: 24 },
+  danger: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 24 },
+  dangerText: { color: T.errorInk, fontSize: 14, fontWeight: '500' },
+  calibrate: { minHeight: 48, justifyContent: 'center', backgroundColor: T.soft, borderRadius: 24, padding: 16 },
+  calibrateText: { color: T.primary, fontSize: 15, fontWeight: '600' },
+  productList: { maxHeight: 320 },
+  emptyProducts: { gap: 8, paddingVertical: 8 },
+  productRow: { minHeight: 64, paddingVertical: 12, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: T.border },
+  productName: { color: T.text, fontSize: 16, lineHeight: 24, fontWeight: '500' },
+  productSku: { color: T.secondary, fontSize: 13, lineHeight: 20 },
+  editShelfButton: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 24, backgroundColor: T.soft },
+  editShelfText: { color: T.primary, fontSize: 14, fontWeight: '500' },
+  input: { minHeight: 52, borderWidth: 1, borderColor: T.border, borderRadius: 16, padding: 16, color: T.text, fontSize: 16 },
+});

@@ -1,12 +1,16 @@
-import { Info, Primary, Screen, Head } from '../../components/layout';
+import { useState } from 'react';
+import { AccountPage, LogoutConfirm } from '../../components/account';
 import { useAuth } from '../../context/AuthContext';
 
 export default function LogoutScreen({ go }) {
   const { signOut } = useAuth();
-  return <Screen>
-    <Head title="Cerrar sesión" back="Ajustes" onBack={() => go('settings')} subtitle="Administra el acceso desde este dispositivo." />
-    <Info title="¿Quieres cerrar sesión?">Para volver a entrar a SelfIQ tendrás que iniciar sesión de nuevo. Tus datos y los de tu sucursal se conservarán.</Info>
-    <Primary onPress={signOut}>Sí, cerrar sesión</Primary>
-    <Primary variant="light" onPress={() => go('settings')}>Cancelar</Primary>
-  </Screen>;
+  const [busy, setBusy] = useState(false);
+  const confirm = () => {
+    if (busy) return;
+    setBusy(true);
+    signOut();
+  };
+  return <AccountPage title="Cerrar sesión" go={go} back busy={busy} onBack={() => go('settings')}>
+    <LogoutConfirm busy={busy} onConfirm={confirm} onCancel={() => { if (!busy) go('settings'); }} />
+  </AccountPage>;
 }

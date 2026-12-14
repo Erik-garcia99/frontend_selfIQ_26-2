@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
-  Shell, Copy, ErrorNotice, FieldCard, Info, LoadState, Primary, SectionLabel, useData, useDevices,
+  Copy, ErrorNotice, FieldCard, Info, LoadState, Primary, SectionLabel, useData, useDevices,
 } from './DeviceUI';
 import { describeError } from '../../utils/errorMessages';
 import { useAuth } from '../../context/AuthContext';
@@ -10,22 +10,25 @@ import { deviceAdapter } from '../../services/deviceAdapter';
 import { useRoiOccupancy } from '../../utils/useRoiOccupancy.js';
 import { roiOccupancyPresentation } from '../../utils/roiOccupancy.js';
 import { colors as C } from '../../theme/colors';
+import { storeReturnRoute } from '../../utils/staffNavigation';
+import { ShelfAction, ShelfDetailRow, ShelfDetailSection, ShelfDisclosure, ShelfListCard, ShelfNotice, ShelvesHelp, ShelvesPage } from './ShelvesUI';
+import { useSafeInsets } from '../../components/safeArea';
+import { shelvesStyles as L } from '../../theme/shelves';
+import CameraReadingNotice from '../../components/CameraReadingNotice';
+import { useCameraConnection } from '../../utils/useCameraConnection';
+import EquipmentMovePanel from './EquipmentMovePanel';
 
 // Hub de repisa (ME-7 + ME-8, Parte A). Una sola tarjeta expandible reúne
 // productos previstos, luces guía y cámara. No hay pantalla de detalle ni
 // ruta nueva: se evita fragmentar la configuración en varios saltos.
 
-function Badge({ children, muted = false }) {
-  return <Text style={[S.badge, muted && S.badgeMuted]}>{children}</Text>;
-}
-
 function lightLabel(light) {
-  return `LED ${(light.channel ?? 0) + 1}${light.name ? ` · ${light.name}` : ''}`;
+  if (light.name) return light.name;
+  return Number.isInteger(light.channel) ? `Luz ${light.channel + 1}` : 'Luz sin nombre';
 }
 
 function productStatus(product) {
-  if (product.active === false) return 'Inactivo';
-  return product.physicalConfigured ? 'Listo' : 'Falta medir';
+  return product.active === false ? 'Inactivo' : 'Activo';
 }
 
 function lightDetail(light) {
@@ -35,24 +38,35 @@ function lightDetail(light) {
 
 // Panel de acciones: mantiene la pantalla limpia y deja las opciones para
 // cuando la persona toca la fila que le interesa.
-function Sheet({ visible, title, subtitle, onClose, children }) {
-  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-    <Pressable style={S.sheetBackdrop} onPress={onClose}>
-      <View style={S.sheet}>
-        <Text style={S.sheetTitle}>{title}</Text>
-        {subtitle ? <Text style={S.sheetSubtitle}>{subtitle}</Text> : null}
-        <View style={S.sheetActions}>{children}</View>
-        <Primary variant="light" onPress={onClose}>Cerrar</Primary>
-      </View>
-    </Pressable>
+export function Sheet({ visible, title, subtitle, onClose, busy = false, children }) {
+  const insets = useSafeInsets();
+  const close = () => { if (!busy) onClose(); };
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={insets.top} style={{ flex: 1 }}>
+      <Pressable style={L.sheetBackdrop} onPress={close} accessible={false}>
+        <Pressable style={L.sheetPanel} onPress={event => event.stopPropagation()} accessible={false} accessibilityViewIsModal>
+          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="none"
+            contentContainerStyle={[L.sheetContent, { paddingBottom: 24 + insets.bottom }]}>
+            <Text accessibilityRole="header" style={L.sheetTitle}>{title}</Text>
+            {subtitle ? <Text style={L.detail}>{subtitle}</Text> : null}
+            <View style={L.changes}>{children}</View>
+            <ShelfAction secondary disabled={busy} onPress={close}>Cerrar</ShelfAction>
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </KeyboardAvoidingView>
   </Modal>;
 }
+
+const CATALOG_PAGE_SIZE = 8;
 
 function CatalogPicker({ shelfId, assignedIds, onAdd, onClose, busy }) {
   const catalog = useData('listProducts');
   const { branchId } = useDevices();
   const { accessToken } = useAuth();
-  const [elsewhere, setElsewhere] = useState({});
+  // null = todavía no sabemos dónde está cada producto; no se ofrece nada.
+  const [elsewhere, setElsewhere] = useState(null);
+  const [page, setPage] = useState(0);
   useEffect(() => {
     let active = true;
     deviceAdapter.listShelfProductAssignments({ branchId, accessToken }).then(rows => {
@@ -65,70 +79,133 @@ function CatalogPicker({ shelfId, assignedIds, onAdd, onClose, busy }) {
     }).catch(() => { if (active) setElsewhere({}); });
     return () => { active = false; };
   }, [branchId, accessToken, shelfId]);
-  const options = catalog.data || [];
+  // Solo libres: ni en este estante ni en otro. Lo ya asociado no ocupa espacio.
+  const options = elsewhere === null ? [] : (catalog.data || []).filter(product =>
+    !assignedIds.has(product.id) && !elsewhere[product.id]);
+  const totalPages = Math.max(1, Math.ceil(options.length / CATALOG_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages - 1);
+  const visible = options.slice(currentPage * CATALOG_PAGE_SIZE, (currentPage + 1) * CATALOG_PAGE_SIZE);
   return <>
-    <SectionLabel>Productos disponibles en la sucursal</SectionLabel>
-    <Copy>Un producto solo puede estar en un estante. Si ya está en otro, quítalo ahí primero.</Copy>
+    <SectionLabel>Catálogo de productos</SectionLabel>
+    <Copy>Un producto solo puede estar en un estante. Aquí solo aparecen los que aún no pertenecen a ninguno.</Copy>
     <LoadState state={catalog}>
-      {options.map(product => {
-        const other = elsewhere[product.id];
-        const already = assignedIds.has(product.id);
-        return <Pressable key={product.id} accessibilityRole="button"
-          accessibilityLabel={other ? `${product.name} ya está en ${other}` : `Agregar ${product.name}`}
-          disabled={busy || !!other || already}
+      {elsewhere === null ? <Copy>Consultando dónde está cada producto…</Copy> : visible.map(product =>
+        <Pressable key={product.id} accessibilityRole="button"
+          accessibilityLabel={`Agregar ${product.name}`} disabled={busy}
           onPress={() => onAdd(product.id)} style={({ pressed }) => [S.row, pressed && S.pressed]}>
           <View style={{ flex: 1 }}>
             <Text style={S.rowTitle}>{product.name}</Text>
-            <Text style={S.rowDetail}>{other ? `Ya está en ${other}` : `SKU · ${product.sku}`}</Text>
+            <Text style={S.rowDetail}>{`SKU · ${product.sku}`}</Text>
           </View>
-          <Text style={S.rowAction}>{other ? 'En otro estante' : already ? 'Ya agregado' : 'Agregar'}</Text>
-        </Pressable>;
-      })}
-      {!options.length ? <Info>No quedan productos disponibles en el catálogo.</Info> : null}
+          <Text style={S.rowAction}>Agregar</Text>
+        </Pressable>)}
+      {elsewhere !== null && !options.length
+        ? <Info>No quedan productos libres: todos están en algún estante.</Info> : null}
     </LoadState>
+    {options.length > CATALOG_PAGE_SIZE ? <View style={S.pager}>
+      <ShelfAction secondary disabled={busy || currentPage === 0}
+        onPress={() => setPage(currentPage - 1)}>Anterior</ShelfAction>
+      <Text style={S.pagerText}>{`${currentPage + 1} / ${totalPages}`}</Text>
+      <ShelfAction secondary disabled={busy || currentPage >= totalPages - 1}
+        onPress={() => setPage(currentPage + 1)}>Siguiente</ShelfAction>
+    </View> : null}
     <Primary variant="light" disabled={busy} onPress={onClose}>Cerrar catálogo</Primary>
   </>;
 }
 
-function CameraPicker({ shelfId, onLink, onClose, busy }) {
+function CameraPicker({ onLink, onClose, busy }) {
   const devices = useData('listDevices');
+  const shelves = useData('listShelves');
   const cameras = (devices.data || []).filter(device => device.type === 'camera');
+  // Solo se ofrecen cámaras libres: una ya vinculada pertenece a ese estante.
+  const available = cameras.filter(camera =>
+    !(shelves.data || []).some(shelf => shelf.cameraNodeId === camera.id));
   return <>
-    <SectionLabel>Elige la cámara de esta repisa</SectionLabel>
-    <Copy>La cámara exige que los productos de la repisa tengan orientación y medidas. Si falta alguna, el sistema dirá cuál.</Copy>
-    <LoadState state={devices}>
-      {cameras.map(camera => <Pressable key={camera.id} accessibilityRole="button"
+    <SectionLabel>Elige la cámara del estante</SectionLabel>
+    <Copy>Después de vincularla, marca las zonas y prepara sus referencias vacía y llena.</Copy>
+    <LoadState state={devices}><LoadState state={shelves}>
+      {available.map(camera => <Pressable key={camera.id} accessibilityRole="button"
         accessibilityLabel={`Vincular ${camera.name || 'cámara'}`} disabled={busy}
         onPress={() => onLink(camera.id)} style={({ pressed }) => [S.row, pressed && S.pressed]}>
         <View style={{ flex: 1 }}>
           <Text style={S.rowTitle}>{camera.name || 'Cámara'}</Text>
-          <Text style={S.rowDetail}>{camera.location || 'Sin ubicación'}</Text>
+          <Text style={S.rowDetail}>Sin estante asociado</Text>
         </View>
         <Text style={S.rowAction}>Vincular</Text>
       </Pressable>)}
-      {!cameras.length ? <Info>No hay cámaras registradas en la sucursal. Regístralas desde Dispositivos.</Info> : null}
+      {!available.length ? <Info>
+        {cameras.length
+          ? 'No hay cámaras disponibles: las registradas ya pertenecen a un estante. Para mover una, abre su estante.'
+          : 'No hay cámaras registradas en esta tienda. Puedes agregarlas desde Equipos.'}
+      </Info> : null}
+    </LoadState></LoadState>
+    <Primary variant="light" disabled={busy} onPress={onClose}>Cancelar</Primary>
+  </>;
+}
+
+// Agregar una luz de una guía LED a este estante. El producto se asocia
+// después desde la propia luz, igual que en el resto del hub.
+function GuidePicker({ shelfId, onAdd, onClose, busy }) {
+  const devices = useData('listDevices');
+  const [guide, setGuide] = useState(null);
+  const guides = (devices.data || []).filter(device => device.type === 'guide');
+  if (guide) return <GuideChannels guide={guide} onAdd={onAdd}
+    onBack={() => setGuide(null)} onClose={onClose} busy={busy} />;
+  return <>
+    <SectionLabel>Guía LED del estante</SectionLabel>
+    <Copy>Elige la guía LED para agregar una de sus luces a este estante.</Copy>
+    <LoadState state={devices}>
+      {guides.map(device => <ShelfDetailRow key={device.id} title={device.name || 'Guía'}
+        detail={device.location || 'Guía de luces'} disabled={busy}
+        onPress={() => setGuide(device)} />)}
+      {!guides.length ? <Info>No hay guías registradas en esta tienda. Puedes agregarlas desde Equipos.</Info> : null}
     </LoadState>
+    <Primary variant="light" disabled={busy} onPress={onClose}>Cancelar</Primary>
+  </>;
+}
+
+function GuideChannels({ guide: device, onAdd, onBack, onClose, busy }) {
+  const channels = useData('listLightChannels', { deviceId: device.id });
+  const guide = useData('getGuide', { deviceId: device.id });
+  const lights = guide.data?.lights || [];
+  // Solo LEDs libres: uno ya configurado pertenece a su estante y no se ofrece.
+  const free = (channels.data || []).filter(channel =>
+    channel.available && !lights.some(light => light.channel === channel.id));
+  return <>
+    <SectionLabel>{device.name || 'Guía LED'}</SectionLabel>
+    <Copy>Elige un LED libre. Se agregará a este estante; después puedes asociarle un producto desde la luz.</Copy>
+    <LoadState state={channels}><LoadState state={guide}>
+      {free.map(channel => <ShelfDetailRow key={channel.id} title={channel.label || `LED ${channel.id + 1}`}
+        detail="Disponible" disabled={busy} onPress={() => onAdd(device, channel)} />)}
+      {!free.length ? <Info>Esta guía LED no tiene LEDs libres.</Info> : null}
+      {channels.data?.some(channel => channel.declared === false)
+        ? <Copy>La guía aún no confirmó sus canales; se muestran los previstos.</Copy> : null}
+    </LoadState></LoadState>
+    <ShelfAction secondary disabled={busy} onPress={onBack}>Elegir otra guía</ShelfAction>
     <Primary variant="light" disabled={busy} onPress={onClose}>Cancelar</Primary>
   </>;
 }
 
 // Resumen ligero de zonas: solo nombre y porcentaje. El panel completo de
 // ocupación sigue intacto en su propio archivo para la pantalla de cámara.
-function RoiSummaryRow({ branchId, roi, accessToken }) {
+function RoiSummaryRow({ branchId, roi, accessToken, cameraOnline }) {
   const telemetry = useRoiOccupancy({ branchId, roiId: roi.id, accessToken });
-  const view = roiOccupancyPresentation(telemetry, telemetry.now);
-  return <View style={S.roiRow}>
+  const view = roiOccupancyPresentation({ ...telemetry, cameraOnline }, telemetry.now);
+  return <View style={L.detailSection}><View style={S.roiRow}>
     <Text style={S.roiName}>{roi.name || 'Zona'}</Text>
     <Text style={S.roiValue}>{view.label}</Text>
+  </View>
+    {view.camMoved ? <Text style={L.detail}>La cámara se movió. Prepara la zona de nuevo.</Text>
+      : <CameraReadingNotice online={cameraOnline} outdated={view.outdated} hasReading={view.label !== '—'} />}
   </View>;
 }
 
-function RoiSummary({ branchId, shelfId, accessToken }) {
+function RoiSummary({ branchId, shelfId, accessToken, cameraOnline }) {
   const state = useData('listRois', { branchId, shelfId });
   const rois = state.data?.rois;
   if (!Array.isArray(rois) || rois.length === 0) return null;
   return <View style={S.roiSummary}>
-    {rois.map(roi => <RoiSummaryRow key={roi.id} branchId={branchId} roi={roi} accessToken={accessToken} />)}
+    {rois.map(roi => <RoiSummaryRow key={roi.id} branchId={branchId} roi={roi} accessToken={accessToken} cameraOnline={cameraOnline} />)}
   </View>;
 }
 
@@ -136,6 +213,7 @@ function RoiSummary({ branchId, shelfId, accessToken }) {
 // nombre + porcentaje de cada zona. No edita ROI ni calibra.
 function CameraQuickView({ branchId, deviceId, accessToken, go, cameraName }) {
   const d = useDevices();
+  const { online } = useCameraConnection({ branchId, deviceId, accessToken });
   const [shelfId, setShelfId] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -202,7 +280,7 @@ function CameraQuickView({ branchId, deviceId, accessToken, go, cameraName }) {
       {snapshot ? <Image
         key={snapshot.fingerprint || 'quick'}
         source={{ uri: snapshot.uri }}
-        accessibilityLabel="Foto actual de la repisa"
+        accessibilityLabel="Última foto registrada del estante"
         style={S.quickImage}
       /> : <View style={S.quickEmpty}>
         <ActivityIndicator color={C.navy} />
@@ -211,10 +289,12 @@ function CameraQuickView({ branchId, deviceId, accessToken, go, cameraName }) {
     </View>
     {loading ? <Text style={S.quickNote}>Actualizando la foto…</Text> : null}
     {error ? <Text style={S.quickError}>{error}</Text> : null}
+    <CameraReadingNotice online={online} outdated={Boolean(error && snapshot)}
+      hasReading={Boolean(snapshot)} photo />
     <Primary variant="light" onPress={capture} loading={loading} loadingLabel="Tomando foto…">
       Tomar otra foto
     </Primary>
-    {shelfId ? <RoiSummary branchId={branchId} shelfId={shelfId} accessToken={accessToken} /> : null}
+    {shelfId ? <RoiSummary branchId={branchId} shelfId={shelfId} accessToken={accessToken} cameraOnline={online} /> : null}
     <Primary onPress={() => {
       d.selectDevice({ id: deviceId, name: cameraName || 'Cámara', type: 'camera' });
       go('camera-detail');
@@ -222,20 +302,24 @@ function CameraQuickView({ branchId, deviceId, accessToken, go, cameraName }) {
   </View>;
 }
 
-function CameraList({ branchId, accessToken, go }) {
+export function CameraList({ branchId, accessToken, go, shelfId }) {
   const devices = useData('listDevices');
+  const shelves = useData('listShelves');
   const cameras = (devices.data || []).filter(device => device.type === 'camera');
+  const shelfOf = camera => (shelves.data || []).find(shelf => shelf.cameraNodeId === camera.id);
+  // La cámara de otro estante no se repite aquí: se opera desde su estante.
+  const mine = cameras.filter(camera => shelfOf(camera)?.id === shelfId);
+  const available = cameras.filter(camera => !shelfOf(camera));
   const [selected, setSelected] = useState(null);
   return <>
-    <LoadState state={devices}>
-      {cameras.map(camera => <Pressable key={camera.id} accessibilityRole="button"
-        accessibilityLabel={`Ver ${camera.name || 'cámara'}`}
-        onPress={() => setSelected(camera)} style={({ pressed }) => [S.row, pressed && S.pressed]}>
-        <Text style={S.rowTitle}>{camera.name || 'Cámara'}</Text>
-        <Text style={S.rowChevron}>›</Text>
-      </Pressable>)}
-      {!cameras.length ? <Info>No hay cámaras registradas en la sucursal. Regístralas desde Dispositivos.</Info> : null}
-    </LoadState>
+    <LoadState state={devices}><LoadState state={shelves}>
+      {mine.map(camera => <ShelfDetailRow key={camera.id} title={camera.name || 'Cámara'}
+        detail="Asociada a este estante" onPress={() => setSelected(camera)} />)}
+      {available.map(camera => <ShelfDetailRow key={camera.id} title={camera.name || 'Cámara'}
+        detail="Disponible · sin estante asociado" disabled />)}
+      {!mine.length && !available.length
+        ? <Copy>No hay cámaras asociadas a este estante ni disponibles en la tienda.</Copy> : null}
+    </LoadState></LoadState>
     <Sheet visible={!!selected} title={selected?.name || 'Cámara'} onClose={() => setSelected(null)}>
       {selected ? <CameraQuickView branchId={branchId} deviceId={selected.id} accessToken={accessToken}
         go={go} cameraName={selected.name} /> : null}
@@ -243,7 +327,7 @@ function CameraList({ branchId, accessToken, go }) {
   </>;
 }
 
-function ShelfBody({ shelf, go, manage, onChanged }) {
+export function ShelfBody({ shelf, go, manage, onChanged }) {
   const d = useDevices();
   const { accessToken } = useAuth();
   const detail = useData('readShelf', { shelfId: shelf.id });
@@ -252,11 +336,18 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
   const [notice, setNotice] = useState('');
   const [showCatalog, setShowCatalog] = useState(false);
   const [showCameras, setShowCameras] = useState(false);
+  const [showGuides, setShowGuides] = useState(false);
   const [sheet, setSheet] = useState(null); // { type, id, view, value }
   const [confirmRemove, setConfirmRemove] = useState(null);
+  const [confirmUnlinkLight, setConfirmUnlinkLight] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(shelf.name);
   const [location, setLocation] = useState(shelf.location || '');
+  const [showChanges, setShowChanges] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(null);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const running = useRef(false);
 
   const data = detail.data || {};
   const products = data.products || [];
@@ -266,19 +357,26 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
   const sheetLight = sheet?.type === 'light' ? lights.find(item => item.id === sheet.id) : null;
   const sheetLightProduct = (sheetLight?.products || [])[0];
 
-  function closeSheet() {
+  function resetSheet() {
     setSheet(null);
     setConfirmRemove(null);
+    setConfirmUnlinkLight(false);
+  }
+
+  function closeSheet() {
+    if (!running.current) resetSheet();
   }
 
   async function run(key, action) {
-    if (busy) return;
+    if (running.current) return;
+    running.current = true;
     setBusy(key); setError(''); setNotice('');
     try {
       await action();
     } catch (failure) {
       setError(describeError(failure).message);
     } finally {
+      running.current = false;
       setBusy('');
     }
   }
@@ -293,7 +391,7 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
     run('add', async () => {
       await d.mutate('addShelfProduct', { shelfId: shelf.id, productId });
       setShowCatalog(false);
-      refresh('Producto agregado a la repisa.');
+      refresh('Producto agregado al estante.');
     });
   }
 
@@ -317,8 +415,8 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
       await d.mutate('removeShelfProduct', {
         shelfId: shelf.id, productId: product.id, withLight: !!light,
       });
-      closeSheet();
-      refresh(light ? 'Producto y luz retirados.' : 'Producto retirado de la repisa.');
+      resetSheet();
+      refresh(light ? 'Producto retirado del estante y de su luz.' : 'Producto retirado del estante.');
     });
   }
 
@@ -328,7 +426,7 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
         productId, guidePointId: light.id,
         replaceProductId: sheetLightProduct?.id,
       });
-      closeSheet();
+      resetSheet();
       refresh('Producto asociado a la luz.');
     });
   }
@@ -336,8 +434,16 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
   function unassignLightProduct(productId) {
     run(`unassign:${productId}`, async () => {
       await d.mutate('unassignGuideProduct', { productId });
-      closeSheet();
+      resetSheet();
       refresh('La luz ya no tiene producto asignado.');
+    });
+  }
+
+  function unlinkLight(light) {
+    run(`unlink:${light.id}`, async () => {
+      await d.mutate('unlinkLight', { deviceId: light.nodeId, lightId: light.id });
+      resetSheet();
+      refresh('Guía LED desvinculada. Su canal quedó disponible.');
     });
   }
 
@@ -346,7 +452,7 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
       const result = await d.mutate('testLight', {
         deviceId: light.nodeId, channel: light.channel, durationSeconds: 10,
       });
-      closeSheet();
+      resetSheet();
       setNotice(result.status === 'applied'
         ? `Envío aceptado para ${lightLabel(light)}; comprueba la luz (10 s).`
         : result.status === 'rejected'
@@ -363,7 +469,7 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
         deviceId: light.nodeId, lightId: light.id, name: value,
         shelfId: shelf.id, channel: light.channel,
       });
-      closeSheet();
+      resetSheet();
       refresh('Nombre de la luz actualizado.');
     });
   }
@@ -373,7 +479,7 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
     run('shelf', async () => {
       await d.mutate('updateShelf', { shelfId: shelf.id, name: name.trim(), location: location.trim() || null });
       setEditing(false);
-      refresh('Repisa actualizada.');
+      refresh('Estante actualizado.');
     });
   }
 
@@ -381,7 +487,18 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
     run('camera', async () => {
       await d.mutate('linkShelf', { deviceId, shelfId: shelf.id });
       setShowCameras(false);
-      refresh('Cámara vinculada a la repisa.');
+      refresh('Cámara vinculada al estante.');
+    });
+  }
+
+  function addGuideLight(guide, channel) {
+    run('guide', async () => {
+      const light = await d.mutate('addLight', {
+        deviceId: guide.id, name: `Luz ${channel.id + 1}`, shelfId: shelf.id, channel: channel.id,
+      });
+      if (!light?.id) throw new Error('not_confirmed');
+      setShowGuides(false);
+      refresh(`Guía agregada al estante: ${light.name || `Luz ${channel.id + 1}`}.`);
     });
   }
 
@@ -392,91 +509,93 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
     });
   }
 
-  return <View style={S.body}>
+  return <View style={L.detailBody}>
     <ErrorNotice message={error} />
     {notice ? <Info title="Listo">{notice}</Info> : null}
 
     <LoadState state={detail}>
-      <SectionLabel>Productos previstos</SectionLabel>
-      {products.map(product => <Pressable key={product.id} accessibilityRole="button"
-        accessibilityLabel={`Ver opciones de ${product.name}`}
-        onPress={() => setSheet({ type: 'product', id: product.id })}
-        style={({ pressed }) => [S.row, pressed && S.pressed]}>
-        <View style={{ flex: 1 }}>
-          <Text style={S.rowTitle}>{product.name}</Text>
-          <Text style={S.rowDetail}>{`${product.sku || ''} · ${productStatus(product)}`}</Text>
-        </View>
-        <Text style={S.rowChevron}>›</Text>
-      </Pressable>)}
-      {!products.length ? <Info>Aún no hay productos en esta repisa.</Info> : null}
-      {manage ? (!showCatalog
-        ? <Primary variant="light" disabled={!!busy} onPress={() => setShowCatalog(true)}>Elegir productos disponibles</Primary>
-        : <CatalogPicker shelfId={shelf.id} assignedIds={assignedIds} busy={!!busy}
-            onAdd={addProduct} onClose={() => setShowCatalog(false)} />) : null}
+      <ShelfDetailSection title="Productos del estante">
+        {products.map(product => <ShelfDetailRow key={product.id} title={product.name}
+          detail={[product.sku, productStatus(product)].filter(Boolean).join(' · ')}
+          disabled={!!busy} onPress={() => setSheet({ type: 'product', id: product.id })} />)}
+        {!products.length ? <Copy>Este estante todavía no tiene productos asociados.</Copy> : null}
+      </ShelfDetailSection>
 
-      <SectionLabel>Luces guía</SectionLabel>
-      {lights.map(light => <Pressable key={light.id} accessibilityRole="button"
-        accessibilityLabel={`Ver opciones de ${lightLabel(light)}`}
-        onPress={() => setSheet({ type: 'light', id: light.id })}
-        style={({ pressed }) => [S.row, pressed && S.pressed]}>
-        <View style={{ flex: 1 }}>
-          <Text style={S.rowTitle}>{lightLabel(light)}</Text>
-          <Text style={S.rowDetail}>{lightDetail(light)}</Text>
-        </View>
-        <Text style={S.rowChevron}>›</Text>
-      </Pressable>)}
-      {!lights.length ? <Info>Esta repisa no tiene luces guía. Se configuran desde Dispositivos → guía LED.</Info> : null}
+      <ShelfDetailSection title="Equipos asociados">
+        {data.cameraNodeId ? <>
+          <Copy>{`Cámara: ${data.cameraName || 'Cámara del estante'}`}</Copy>
+          {manage ? <ShelfAction secondary disabled={!!busy} onPress={() => setMoving({
+            kind: 'camera', deviceId: data.cameraNodeId, name: data.cameraName || 'Cámara del estante',
+          })}>Cambiar estante de la cámara</ShelfAction> : null}
+        </> : <Copy>Este estante no tiene cámara asociada.</Copy>}
+        {lights.map(light => <ShelfDetailRow key={light.id} title={lightLabel(light)}
+          detail={lightDetail(light)} disabled={!!busy}
+          onPress={() => setSheet({ type: 'light', id: light.id })} />)}
+        {!lights.length ? <Copy>Este estante no tiene luces guía.</Copy> : null}
+      </ShelfDetailSection>
 
-      <SectionLabel>Cámaras</SectionLabel>
-      <CameraList branchId={d.branchId} accessToken={accessToken} go={go} />
-      {manage ? (!showCameras
-        ? <Primary variant="light" disabled={!!busy} onPress={() => setShowCameras(true)}>Vincular cámara a esta repisa</Primary>
-        : <CameraPicker shelfId={shelf.id} busy={!!busy} onLink={linkCamera}
-            onClose={() => setShowCameras(false)} />) : null}
+      <ShelfDetailSection title="Cámaras">
+      <CameraList branchId={d.branchId} accessToken={accessToken} go={go} shelfId={shelf.id} />
+      </ShelfDetailSection>
 
-      {manage ? <>
-        <SectionLabel>Repisa</SectionLabel>
-        {!editing ? <Primary variant="light" disabled={!!busy} onPress={() => setEditing(true)}>Editar nombre y ubicación</Primary> : <>
+      {manage ? <ShelfDisclosure label="Cambios en este estante" open={showChanges} disabled={!!busy}
+        onToggle={() => setShowChanges(value => !value)}>
+        <ShelfDetailSection title="Productos, cámara y guía">
+          {!showCatalog
+            ? <ShelfAction secondary disabled={!!busy} onPress={() => setShowCatalog(true)}>Agregar productos</ShelfAction>
+            : <CatalogPicker shelfId={shelf.id} assignedIds={assignedIds} busy={!!busy}
+                onAdd={addProduct} onClose={() => setShowCatalog(false)} />}
+          {!showCameras
+        ? <ShelfAction secondary disabled={!!busy} onPress={() => setShowCameras(true)}>Vincular cámara a este estante</ShelfAction>
+        : <CameraPicker busy={!!busy} onLink={linkCamera}
+            onClose={() => setShowCameras(false)} />}
+          {!showGuides
+            ? <ShelfAction secondary disabled={!!busy} onPress={() => setShowGuides(true)}>Agregar guía LED al estante</ShelfAction>
+            : <GuidePicker shelfId={shelf.id} busy={!!busy} onAdd={addGuideLight}
+                onClose={() => setShowGuides(false)} />}
+        </ShelfDetailSection>
+
+        <ShelfDetailSection title="Nombre y ubicación">
+        {!editing ? <ShelfAction secondary disabled={!!busy} onPress={() => setEditing(true)}>Editar nombre y ubicación</ShelfAction> : <>
           <FieldCard label="Nombre" value={name} editable={!busy} onChangeText={setName} />
-          <FieldCard label="Ubicación (texto)" value={location} editable={!busy} onChangeText={setLocation} />
+          <FieldCard label="Ubicación (opcional)" value={location} editable={!busy} onChangeText={setLocation} />
           <Primary disabled={!!busy || !name.trim()} loading={busy === 'shelf'} onPress={saveShelf}>Guardar cambios</Primary>
           <Primary variant="light" disabled={!!busy} onPress={() => {
             setEditing(false); setName(shelf.name); setLocation(shelf.location || '');
           }}>Cancelar</Primary>
         </>}
-        <Primary variant="danger" disabled={!!busy} loading={busy === 'delete'} onPress={removeShelf}>
-          Eliminar repisa
-        </Primary>
-        <Copy>Si la repisa tiene zonas o luces, el sistema dirá qué lo impide antes de borrarla.</Copy>
-      </> : null}
+        </ShelfDetailSection>
+        <View style={L.dangerZone}>
+          {confirmDelete ? <>
+            <ShelfNotice title="¿Eliminar este estante?">Si tiene zonas o luces vinculadas, el sistema comprobará si se puede eliminar.</ShelfNotice>
+            <Primary variant="danger" disabled={!!busy} loading={busy === 'delete'} onPress={removeShelf}>Confirmar eliminación</Primary>
+            <ShelfAction secondary disabled={!!busy} onPress={() => setConfirmDelete(false)}>Conservar estante</ShelfAction>
+          </> : <Primary variant="danger" disabled={!!busy} onPress={() => setConfirmDelete(true)}>Eliminar estante</Primary>}
+        </View>
+      </ShelfDisclosure> : null}
     </LoadState>
 
     <Sheet visible={!!sheetProduct} title={sheetProduct?.name || ''}
       subtitle={sheetProduct ? `${sheetProduct.sku || ''} · ${productStatus(sheetProduct)}` : ''}
-      onClose={closeSheet}>
+      onClose={closeSheet} busy={!!busy}>
       {sheetProduct ? <>
         {linkedLight(sheetProduct.id)
-          ? <Copy>{`Está en ${lightLabel(linkedLight(sheetProduct.id))}`}</Copy> : null}
-        {manage && !sheetProduct.physicalConfigured
-          ? <Primary variant="light" onPress={() => {
-              closeSheet();
-              go('products', { productId: sheetProduct.id });
-            }}>Completar tamaño y posición</Primary> : null}
+          ? <Copy>{`Luz asociada: ${lightLabel(linkedLight(sheetProduct.id))}`}</Copy> : null}
         {manage && confirmRemove === sheetProduct.id ? <>
           <Info title="Este producto tiene una luz asociada">
-            Si lo quitas solo de la repisa, la luz seguiría apuntando a un producto que ya no está aquí.
+            Se quitará del estante y se retirará su asociación con la luz.
           </Info>
           <Primary variant="danger" disabled={!!busy} loading={busy === `remove:${sheetProduct.id}`}
-            onPress={() => removeProduct(sheetProduct)}>Quitar repisa y luz</Primary>
+            onPress={() => removeProduct(sheetProduct)}>Quitar del estante y de la luz</Primary>
           <Primary variant="light" disabled={!!busy} onPress={() => setConfirmRemove(null)}>Cancelar</Primary>
         </> : manage ? <Primary variant="danger" disabled={!!busy}
-          onPress={() => removeProduct(sheetProduct)}>Quitar de la repisa</Primary> : null}
+          onPress={() => removeProduct(sheetProduct)}>Quitar del estante</Primary> : null}
       </> : null}
     </Sheet>
 
     <Sheet visible={!!sheetLight && sheet?.view !== 'products' && sheet?.view !== 'name'}
       title={sheetLight ? lightLabel(sheetLight) : ''} subtitle={sheetLight ? lightDetail(sheetLight) : ''}
-      onClose={closeSheet}>
+      onClose={closeSheet} busy={!!busy}>
       {sheetLight ? <>
         <Primary disabled={!!busy} loading={busy === `test:${sheetLight.id}`}
           onPress={() => testLight(sheetLight)}>Encender 10 s</Primary>
@@ -485,14 +604,25 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
           {sheetLightProduct ? 'Cambiar producto' : 'Asignar producto'}
         </Primary> : null}
         {manage && sheetLightProduct ? <Primary variant="light" disabled={!!busy}
-          onPress={() => unassignLightProduct(sheetLightProduct.id)}>Dejar sin producto</Primary> : null}
+          onPress={() => unassignLightProduct(sheetLightProduct.id)}>Desvincular LED del producto</Primary> : null}
         {manage ? <Primary variant="light" disabled={!!busy}
           onPress={() => setSheet({ ...sheet, view: 'name', value: sheetLight.name || '' })}>Cambiar nombre</Primary> : null}
+        {manage ? (confirmUnlinkLight ? <>
+          <Info title="¿Desvincular esta guía LED del estante?">
+            El LED dejará de pertenecer al estante y su canal quedará libre para configurarlo de nuevo.
+            El producto sigue en el estante.
+          </Info>
+          <Primary variant="danger" disabled={!!busy} loading={busy === `unlink:${sheetLight.id}`}
+            onPress={() => unlinkLight(sheetLight)}>Confirmar desvinculación</Primary>
+          <Primary variant="light" disabled={!!busy}
+            onPress={() => setConfirmUnlinkLight(false)}>Conservar LED</Primary>
+        </> : <Primary variant="danger" disabled={!!busy}
+          onPress={() => setConfirmUnlinkLight(true)}>Desvincular guía LED del estante</Primary>) : null}
       </> : null}
     </Sheet>
 
     <Sheet visible={sheet?.type === 'light' && sheet?.view === 'products'}
-      title="Elige un producto" subtitle={sheetLight ? lightLabel(sheetLight) : ''} onClose={closeSheet}>
+      title="Elige un producto" subtitle={sheetLight ? lightLabel(sheetLight) : ''} onClose={closeSheet} busy={!!busy}>
       {products.filter(product => product.id !== sheetLightProduct?.id).map(product =>
         <Pressable key={product.id} accessibilityRole="button"
           accessibilityLabel={`Asociar ${product.name}`} disabled={!!busy}
@@ -504,11 +634,17 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
           </View>
           <Text style={S.rowChevron}>›</Text>
         </Pressable>)}
-      {!products.length ? <Info>Agrega el producto a la repisa antes de asignarlo a una luz.</Info> : null}
+      {!products.length ? <Info>Agrega el producto al estante antes de asignarlo a una luz.</Info> : null}
+    </Sheet>
+
+    <Sheet visible={!!moving} title="Cambiar de estante" onClose={() => { if (!moveBusy) setMoving(null); }} busy={moveBusy}>
+      {moving ? <EquipmentMovePanel key={`${shelf.id}:${moving.deviceId}:${moving.id || 'camera'}`}
+        equipment={moving} source={shelf} onBusy={setMoveBusy}
+        onMoved={message => { setMoving(null); setMoveBusy(false); refresh(message); }} /> : null}
     </Sheet>
 
     <Sheet visible={sheet?.type === 'light' && sheet?.view === 'name'}
-      title="Nombre de la luz" onClose={closeSheet}>
+      title="Nombre de la luz" onClose={closeSheet} busy={!!busy}>
       {sheetLight ? <>
         <FieldCard label="Nombre" value={sheet.value || ''} editable={!busy}
           onChangeText={value => setSheet({ ...sheet, value })} />
@@ -520,27 +656,22 @@ function ShelfBody({ shelf, go, manage, onChanged }) {
 }
 
 function ShelfCard({ shelf, expanded, onToggle, go, manage, onChanged }) {
-  return <View style={S.card}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
-      accessibilityLabel={`${expanded ? 'Contraer' : 'Expandir'} ${shelf.name}`}
-      onPress={onToggle} style={({ pressed }) => [S.cardHead, pressed && S.pressed]}>
-      <View style={{ flex: 1 }}>
-        <Text style={S.cardTitle}>{shelf.name}</Text>
-        <Text style={S.cardDetail}>{shelf.location || 'Sin ubicación textual'}</Text>
-      </View>
-      <Text style={S.chevron}>{expanded ? '⌄' : '›'}</Text>
-    </Pressable>
-    <View style={S.badges}>
-      <Badge>{`${shelf.productCount} productos`}</Badge>
-      <Badge muted={!shelf.lightCount}>{shelf.lightCount ? `${shelf.lightCount} LED` : 'Sin LED'}</Badge>
-      <Badge muted={!shelf.cameraName}>{shelf.cameraName ? `Cámara: ${shelf.cameraName}` : 'Sin cámara'}</Badge>
-    </View>
-    {!expanded ? <Text style={S.cardHint}>Toca la repisa para elegir sus productos, luces y cámara.</Text> : null}
+  return <ShelfListCard shelf={shelf} expanded={expanded} onToggle={onToggle}>
     {expanded ? <ShelfBody shelf={shelf} go={go} manage={manage} onChanged={onChanged} /> : null}
-  </View>;
+  </ShelfListCard>;
 }
 
 export default function ShelvesScreen({ go, params }) {
+  const { branchId } = useDevices();
+  const { accessToken } = useAuth();
+  // Cambiar de tienda/cuenta reinicia lista, formularios y detalles abiertos.
+  if (!branchId) return <ShelvesPage go={go} back={storeReturnRoute(params)}>
+    <ShelfNotice title="Elige una tienda">Usa el selector de arriba para ver sus estantes.</ShelfNotice>
+  </ShelvesPage>;
+  return <ShelvesWorkspace key={JSON.stringify([branchId, accessToken])} go={go} params={params} />;
+}
+
+function ShelvesWorkspace({ go, params }) {
   const d = useDevices();
   const { user } = useAuth();
   const manage = canManage(user);
@@ -559,7 +690,7 @@ export default function ShelvesScreen({ go, params }) {
     try {
       const result = await d.mutate('createBranchShelf', { name: name.trim(), location: location.trim() || null });
       setName(''); setLocation(''); setShowForm(false);
-      setSaved('Repisa creada. Ábrela y elige los productos disponibles.');
+      setSaved('Estante creado. Ya puedes agregar sus productos.');
       if (result?.id) setOpenId(result.id);
       state.reload();
     } catch (failure) {
@@ -567,33 +698,37 @@ export default function ShelvesScreen({ go, params }) {
     } finally { setBusy(false); }
   }
 
-  return <Shell go={go} title="Estantes"
-    subtitle={manage ? 'Repisas, productos, luces y cámara en un solo lugar' : 'Consulta repisas, productos y luces'}>
+  return <ShelvesPage go={go} back={storeReturnRoute(params)} busy={busy}>
     <ErrorNotice message={error} />
     {saved ? <Info title="Listo">{saved}</Info> : null}
 
-    {manage ? (!showForm
-      ? <Primary variant="light" onPress={() => setShowForm(true)}>Crear repisa</Primary>
-      : <>
-        <SectionLabel>Nueva repisa</SectionLabel>
-        <FieldCard label="Nombre" value={name} onChangeText={setName} placeholder="Ej. Repisa 1" />
-        <FieldCard label="Ubicación (texto)" value={location} onChangeText={setLocation} placeholder="Ej. Pasillo central, lado izquierdo" />
-        <Primary onPress={create} loading={busy} disabled={!name.trim()}>Guardar repisa</Primary>
-        <Primary variant="light" onPress={() => setShowForm(false)}>Cancelar</Primary>
-      </>) : null}
+    <View style={L.toolbar}>
+      {manage && !showForm ? <ShelfAction onPress={() => setShowForm(true)}>Agregar estante</ShelfAction> : null}
+      <ShelfAction secondary disabled={state.loading || busy} onPress={state.reload}>{state.loading ? 'Actualizando…' : 'Actualizar'}</ShelfAction>
+    </View>
+    {manage && showForm ? <View style={L.notice}>
+      <Text style={L.noticeTitle}>Nuevo estante</Text>
+      <FieldCard label="Nombre" value={name} onChangeText={setName} editable={!busy} />
+      <FieldCard label="Ubicación (opcional)" value={location} onChangeText={setLocation} editable={!busy} />
+      <Primary onPress={create} loading={busy} disabled={!name.trim()}>Guardar estante</Primary>
+      <ShelfAction secondary disabled={busy} onPress={() => setShowForm(false)}>Cancelar</ShelfAction>
+    </View> : null}
 
-    <SectionLabel>Repisas de la sucursal</SectionLabel>
-    <LoadState state={state}>
+    {state.loading ? <ShelfNotice title="Cargando estantes">Estamos consultando esta tienda.</ShelfNotice>
+      : state.error ? <View style={L.list}>
+        <ShelfNotice title="No pudimos cargar los estantes">Revisa tu conexión y vuelve a intentarlo.</ShelfNotice>
+        <ShelfAction secondary onPress={state.reload}>Reintentar</ShelfAction>
+      </View> : <View style={L.list}>
       {(state.data || []).map(shelf => <ShelfCard key={shelf.id} shelf={shelf} manage={manage} go={go}
         expanded={openId === shelf.id} onChanged={state.reload}
         onToggle={() => setOpenId(openId === shelf.id ? null : shelf.id)} />)}
-      {!(state.data || []).length ? <Info>No hay repisas registradas. Crea la primera para empezar.</Info> : null}
-    </LoadState>
+      {!(state.data || []).length ? <ShelfNotice title="Todavía no hay estantes">
+        {manage ? 'Agrega el primero con el botón de arriba.' : 'Cuando se agreguen estantes a esta tienda, aparecerán aquí.'}
+      </ShelfNotice> : null}
+    </View>}
 
-    <Info title="Antes de empezar">
-      Primero crea el producto en Productos y luego agrégalo a la repisa. La cámara solo se conecta cuando cada producto ya tiene anotados su tamaño y su posición.
-    </Info>
-  </Shell>;
+    {manage ? <ShelvesHelp /> : null}
+  </ShelvesPage>;
 }
 
 const S = StyleSheet.create({

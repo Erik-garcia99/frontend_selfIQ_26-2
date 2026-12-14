@@ -3,17 +3,21 @@ import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapScene from './MapScene';
 import MapPalette from './MapPalette';
 import { colors as C } from '../../theme/colors';
-import { boundCamera, mapElementLabel, mapKindLabels, mapPoint, mapTransform, pickMapElement,
+import { boundCamera, mapElementLabel, mapFigureHandles, mapKindLabels, mapPoint, mapTransform, pickMapElement,
   pickMapResizeHandle, touchFrame, zoomMap } from '../../utils/mapViewport';
 import { MAX_MAP_ELEMENTS } from '../../utils/mapEditor';
+import { MapDisclosure } from './MapUI';
+import { mapStyles as S } from '../../theme/maps';
+import MapFigureActions from './MapFigureActions';
+import Svg, { Path } from 'react-native-svg';
 
 const FIT = { zoom: 1, x: 0, y: 0 };
 
-function MapControl({ label, children, onPress, disabled = false }) {
+function MapControl({ label, children, icon, onPress, disabled = false, mapFirst = false }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-    style={[styles.control, disabled && styles.disabled]}>
-    <Text style={styles.controlText}>{children}</Text>
+    style={[styles.control, mapFirst && S.target, disabled && styles.disabled]}>
+    {icon || <Text style={styles.controlText}>{children}</Text>}
   </Pressable>;
 }
 
@@ -24,7 +28,8 @@ export default function MapViewport(props) {
 
 export function MapViewportContent({ document, onGestureActive, selectedElementId,
   onSelectElement, onMoveElement, onResizeElement, onAddElement, onRotateElement,
-  rotationError = '', mode = 'pan', disabled = false, compact = false, children }) {
+  onRemoveElement, onDuplicateElement, selectionTools,
+  rotationError = '', mode = 'pan', disabled = false, compact = false, mapFirst = false, tools, children }) {
   const [viewport, setViewport] = useState({ width: 0, height: 320 });
   const [camera, setCamera] = useState(FIT);
   const [localSelectedId, setLocalSelectedId] = useState(null);
@@ -35,15 +40,15 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
   const viewportRef = useRef(null);
   const mounted = useRef(true);
   const context = useRef({ document, viewport, onGestureActive, selectedId,
-    onSelectElement, onMoveElement, onResizeElement, onAddElement, mode, disabled });
+    onSelectElement, onMoveElement, onResizeElement, onAddElement, mode, disabled, mapFirst });
   const selected = document.elements.find(item => item.id === selectedId);
   const ready = viewport.width > 0;
   const editing = Boolean(onMoveElement);
 
   useEffect(() => {
     context.current = { document, viewport, onGestureActive, selectedId,
-      onSelectElement, onMoveElement, onResizeElement, onAddElement, mode, disabled };
-  }, [document, viewport, onGestureActive, selectedId, onSelectElement, onMoveElement, onResizeElement, onAddElement, mode, disabled]);
+      onSelectElement, onMoveElement, onResizeElement, onAddElement, mode, disabled, mapFirst };
+  }, [document, viewport, onGestureActive, selectedId, onSelectElement, onMoveElement, onResizeElement, onAddElement, mode, disabled, mapFirst]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; context.current.onGestureActive?.(false); };
@@ -77,16 +82,16 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
       onStartShouldSetPanResponder: () => context.current.viewport.width > 0,
       onMoveShouldSetPanResponder: () => context.current.viewport.width > 0,
       onPanResponderGrant: event => {
-        const { document, viewport, disabled, onMoveElement, onResizeElement, mode, selectedId, onGestureActive } = context.current;
+        const { document, viewport, disabled, onMoveElement, onResizeElement, mode, selectedId, onGestureActive, mapFirst } = context.current;
         const frame = touchFrame(event.nativeEvent.touches);
         if (!frame) return;
         let element = null, corner = null;
         if (!disabled && onResizeElement && mode === 'move' && frame.count === 1) {
-          corner = pickMapResizeHandle(document, viewport, cameraRef.current, selectedId, frame.center);
+          corner = pickMapResizeHandle(document, viewport, cameraRef.current, selectedId, frame.center, mapFirst);
           if (corner) element = document.elements.find(item => item.id === selectedId);
         }
         if (!element && !disabled && onMoveElement && mode === 'move' && frame.count === 1) {
-          // La selección por lista permite mover una figura que está debajo.
+          // Priorizar la selección actual permite mover figuras superpuestas.
           const selectedOnly = { ...document, elements: document.elements.filter(item => item.id === selectedId) };
           const id = pickMapElement(selectedOnly, viewport, cameraRef.current, frame.center)
             || pickMapElement(document, viewport, cameraRef.current, frame.center);
@@ -162,12 +167,36 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
     });
   }
 
+  const zoomControls = <View style={styles.controls}>
+    <MapControl mapFirst={mapFirst} label="Alejar mapa" disabled={!ready || camera.zoom <= 1}
+      onPress={() => update(zoomMap(document, viewport, cameraRef.current, 1 / 1.5))}>−</MapControl>
+    <MapControl mapFirst={mapFirst} label="Acercar mapa" disabled={!ready || camera.zoom >= 8}
+      onPress={() => update(zoomMap(document, viewport, cameraRef.current, 1.5))}>+</MapControl>
+    <MapControl mapFirst={mapFirst} label="Ajustar mapa a pantalla" disabled={!ready} onPress={() => update(FIT)}>Ajustar a pantalla</MapControl>
+  </View>;
+  const panControls = <View style={styles.controls}>
+    {[
+      ['←', 'izquierda', -60, 0, 'M19 12H5m7-7-7 7 7 7'],
+      ['↑', 'arriba', 0, -60, 'M12 19V5m-7 7 7-7 7 7'],
+      ['↓', 'abajo', 0, 60, 'M12 5v14m-7-7 7 7 7-7'],
+      ['→', 'derecha', 60, 0, 'M5 12h14m-7-7 7 7-7 7'],
+    ].map(([symbol, label, dx, dy, path]) => <MapControl key={label} mapFirst={mapFirst}
+      label={`Mover vista hacia ${label}`} disabled={!ready || camera.zoom <= 1}
+      icon={mapFirst ? <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={C.navy}
+        strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" accessible={false}>
+        <Path d={path} />
+      </Svg> : undefined}
+      onPress={() => update({ ...cameraRef.current, x: cameraRef.current.x - dx, y: cameraRef.current.y - dy })}>
+      {symbol}
+    </MapControl>)}
+  </View>;
+
   return <View style={styles.card}>
-    <Text accessibilityRole="header" style={styles.title}>{compact ? 'Toca una figura para elegir su estante' : editing ? 'Editor del mapa' : 'Vista previa del mapa'}</Text>
-    {!compact ? <Text style={styles.copy}>Vista desde arriba · sin escala real. La cuadrícula solo sirve de orientación.</Text> : null}
-    {onAddElement ? <MapPalette disabled={disabled || !ready || document.elements.length >= MAX_MAP_ELEMENTS}
+    {!mapFirst ? <Text accessibilityRole="header" style={styles.title}>{compact ? 'Toca una figura para elegir su estante' : editing ? 'Editor del mapa' : 'Vista previa del mapa'}</Text> : null}
+    {!compact && !mapFirst ? <Text style={styles.copy}>Vista desde arriba · sin escala real. La cuadrícula solo sirve de orientación.</Text> : null}
+    {onAddElement && !mapFirst ? <MapPalette disabled={disabled || !ready || document.elements.length >= MAX_MAP_ELEMENTS}
       onAdd={onAddElement} onDrop={drop} onGestureActive={onGestureActive} /> : null}
-    <View ref={viewportRef} collapsable={false} style={styles.viewport} onLayout={event => {
+    <View ref={viewportRef} collapsable={false} style={[styles.viewport, mapFirst && S.viewport]} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       if (width > 0 && height > 0 && (width !== viewport.width || height !== viewport.height)) {
         setViewport({ width, height }); cameraRef.current = FIT; setCamera(FIT);
@@ -176,50 +205,50 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
     }}>
       {ready ? <View pointerEvents="none">
         <MapScene document={document} viewport={viewport} camera={camera} selectedId={selectedId}
-          resizeHandles={Boolean(onResizeElement) && mode === 'move' && !disabled} />
+          cornerActions={mapFirst} resizeHandles={Boolean(onResizeElement) && mode === 'move' && !disabled} />
       </View> : <Text style={styles.copy}>Preparando el área…</Text>}
       <View style={StyleSheet.absoluteFill} accessible={false} {...responder.panHandlers} />
+      {mapFirst && ready && selected && mode === 'move' && !disabled ? <MapFigureActions
+        handles={mapFigureHandles(document, viewport, camera, selectedId)} elementId={selectedId}
+        onRemove={onRemoveElement} onDuplicate={document.elements.length < MAX_MAP_ELEMENTS ? onDuplicateElement : undefined} /> : null}
     </View>
+    {mapFirst ? <View style={S.navigation}>{zoomControls}{panControls}</View> : null}
     {children}
+    {selectionTools}
     {selected && onRotateElement && mode !== 'review' ? <View style={{ gap: 8 }}>
       <Text style={styles.title}>Orientación de {mapElementLabel(selected)}</Text>
       <View style={styles.controls}>
-        <MapControl label="Girar figura 90 grados a la izquierda" disabled={disabled}
+        <MapControl mapFirst={mapFirst} label="Girar figura 90 grados a la izquierda" disabled={disabled}
           onPress={() => onRotateElement(selected.id, -90)}>↶ Girar izquierda 90°</MapControl>
-        <MapControl label="Girar figura 90 grados a la derecha" disabled={disabled}
+        <MapControl mapFirst={mapFirst} label="Girar figura 90 grados a la derecha" disabled={disabled}
           onPress={() => onRotateElement(selected.id, 90)}>↷ Girar derecha 90°</MapControl>
       </View>
       <Text accessibilityLiveRegion="polite" style={styles.copy}>Giro actual: {selected.rotation || 0}°. Un giro de 90° cambia de horizontal a vertical.</Text>
       {rotationError ? <Text accessibilityLiveRegion="polite" style={styles.copy}>{rotationError}</Text> : null}
     </View> : null}
-    <View style={styles.controls}>
-      <MapControl label="Alejar mapa" disabled={!ready || camera.zoom <= 1}
-        onPress={() => update(zoomMap(document, viewport, cameraRef.current, 1 / 1.5))}>−</MapControl>
-      <MapControl label="Acercar mapa" disabled={!ready || camera.zoom >= 8}
-        onPress={() => update(zoomMap(document, viewport, cameraRef.current, 1.5))}>+</MapControl>
-      <MapControl label="Ajustar mapa a pantalla" disabled={!ready} onPress={() => update(FIT)}>Ajustar a pantalla</MapControl>
-    </View>
+    {!mapFirst ? zoomControls : null}
     {!compact ? <Text accessibilityLiveRegion="polite" style={styles.copy}>Acercamiento: {Math.round(camera.zoom * 100)} %</Text> : null}
-    {!compact ? <View style={styles.controls}>
-      {[['←', 'izquierda', -60, 0], ['↑', 'arriba', 0, -60], ['↓', 'abajo', 0, 60], ['→', 'derecha', 60, 0]].map(([icon, label, dx, dy]) =>
-        <MapControl key={label} label={`Mover vista hacia ${label}`} disabled={!ready || camera.zoom <= 1}
-          onPress={() => update({ ...cameraRef.current, x: cameraRef.current.x - dx, y: cameraRef.current.y - dy })}>{icon}</MapControl>)}
-    </View> : null}
-    {!compact ? <Text style={styles.copy}>{editing && mode === 'move'
+    {tools}
+    {mapFirst && onAddElement ? <MapDisclosure title="Agregar figuras" disabled={disabled}>
+      <MapPalette disabled={disabled || !ready || document.elements.length >= MAX_MAP_ELEMENTS}
+        onAdd={onAddElement} onDrop={drop} onGestureActive={onGestureActive} />
+    </MapDisclosure> : null}
+    {!compact && !mapFirst ? panControls : null}
+    {!compact && !mapFirst ? <Text style={styles.copy}>{editing && mode === 'move'
       ? 'Selecciona una figura y arrastra uno de sus puntos verdes: hacia afuera agranda y hacia adentro reduce. Arrastra el centro para moverla. Dos dedos siempre acercan o alejan el mapa.'
       : 'Pellizca para acercar y arrastra dentro del recuadro. Para recorrer la pantalla, desliza fuera del mapa. También puedes usar los botones.'}</Text> : null}
-    {compact && document.elements.length ? <MapControl
+    {compact && !mapFirst && document.elements.length ? <MapControl
       label={showFigureList ? 'Ocultar lista de figuras' : 'Elegir figura desde una lista'}
       onPress={() => setShowFigureList(value => !value)}>{showFigureList ? 'Ocultar lista de figuras' : 'Elegir figura desde una lista'}</MapControl> : null}
     {!document.elements.length ? <Text style={styles.copy}>{editing
       ? 'El área está lista. Elige una figura en la paleta para empezar.'
       : 'El área está lista. Aún no hay figuras.'}</Text> : <>
-      {!compact || showFigureList ? <>
+      {!mapFirst && (!compact || showFigureList) ? <>
       <Text style={styles.title}>{editing ? 'Figuras del borrador' : 'Figuras del mapa'}</Text>
       {document.elements.map(element => <Pressable key={element.id} accessibilityRole="button"
         accessibilityState={{ selected: element.id === selectedId }}
         disabled={disabled} onPress={() => { setLocalSelectedId(element.id); onSelectElement?.(element.id); }}
-        style={[styles.item, element.id === selectedId && styles.selected]}>
+        style={[styles.item, mapFirst && S.target, element.id === selectedId && (mapFirst ? S.selected : styles.selected)]}>
         <Text style={styles.controlText}>{mapElementLabel(element)}</Text>
       </Pressable>)}
       </> : null}

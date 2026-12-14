@@ -1,59 +1,99 @@
 import { useState } from 'react';
-import { Shell, ErrorNotice, LoadState, useData, useDevices, FieldCard, Primary, Info, NavRow, SectionLabel, Copy, deviceLabel, statusLabel } from './DeviceUI';
+import { View } from 'react-native';
+import { useData, useDevices, deviceLabel, statusLabel } from './DeviceUI';
+import { describeError } from '../../utils/errorMessages';
+import {
+  DevicesPage, DevicesSection, DeviceRow, DevicesNotice, DevicesAction,
+  FilterChips, DevicesPager, DeviceField,
+} from './DevicesUI';
+import { devicesListStyles as D } from '../../theme/devicesList';
 
 const PAGE_SIZE = 5;
 const GROUPS = [
   { id: 'all', label: 'Todos', types: null },
   { id: 'camera', label: 'Cámaras', types: ['camera'] },
-  { id: 'occupancy', label: 'Aforo', types: ['occupancy', 'environment'] },
-  { id: 'guide', label: 'Guía LED', types: ['guide'] },
+  { id: 'occupancy', label: 'Aforo y ambiente', types: ['occupancy', 'environment'] },
+  { id: 'guide', label: 'Guía con luz', types: ['guide'] },
 ];
+
+const connection = device => {
+  const label = statusLabel(device);
+  return {
+    label,
+    unknown: label === 'Sin información de conexión',
+    tone: label === 'Sin conexión' ? 'offline' : null,
+  };
+};
+
+const destination = device => device.type === 'guide' ? 'guide'
+  : device.type === 'occupancy' ? 'aforo-detail' : 'camera-detail';
 
 function GatewayEditor({ gateway }) {
   const d = useDevices();
-  const [name, setName] = useState(gateway.name);
-  const [savedName, setSavedName] = useState(gateway.name);
+  const [name, setName] = useState(gateway.name || '');
+  const [savedName, setSavedName] = useState(gateway.name || '');
   const [busy, setBusy] = useState(false);
+  const [updatingWifi, setUpdatingWifi] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const [updatingWifi, setUpdatingWifi] = useState(false);
   const [wifiMessage, setWifiMessage] = useState('');
+
   async function updateWifi() {
     if (busy || updatingWifi) return;
     setUpdatingWifi(true); setError(''); setWifiMessage('');
     try {
       await d.mutate('updateDeviceWifi', { gatewayId: gateway.id });
-      setWifiMessage('La Raspberry abrió la actualización durante 10 minutos con la red guardada. Mantén la cámara encendida y actualiza el estado de los nodos para comprobar su reconexión. No necesitas introducir la contraseña ni registrar el dispositivo otra vez.');
-    } catch (failure) { setError(failure.message); }
-    finally { setUpdatingWifi(false); }
+      setWifiMessage('El equipo principal abrió la actualización durante 10 minutos con la red guardada. Mantén la cámara encendida y actualiza el estado de los equipos para comprobar su reconexión.');
+    } catch (failure) {
+      setError(describeError(failure).message);
+    } finally {
+      setUpdatingWifi(false);
+    }
   }
+
   async function save() {
     if (busy) return;
     setBusy(true); setError(''); setSaved(false);
     try {
       const result = await d.mutate('updateGateway', { gatewayId: gateway.id, name: name.trim() });
       d.setGateway(result); setName(result.name); setSavedName(result.name); setSaved(true);
-    } catch (failure) { setError(failure.message); }
-    finally { setBusy(false); }
+    } catch (failure) {
+      setError(describeError(failure).message);
+    } finally {
+      setBusy(false);
+    }
   }
+
   return <>
-   <Info title={savedName}>{statusLabel(gateway)}</Info>
-   <FieldCard label="Nombre del gateway" value={name} editable={!busy} onChangeText={value => { setName(value); setSaved(false); }} />
-   <ErrorNotice message={error} />
-   {saved && <Info>Nombre guardado.</Info>}
-   <Primary loading={busy} disabled={busy || updatingWifi || !name.trim() || name.trim().length > 120 || name.trim() === savedName} onPress={save}>Guardar nombre</Primary>
-   <SectionLabel>Recuperar conexión de la cámara</SectionLabel>
-   <Info>Usa la red y contraseña ya guardadas en la Raspberry. Esta acción no agrega dispositivos ni borra su configuración.</Info>
-   <Primary variant="light" loading={updatingWifi} disabled={busy || gateway.online !== true}
-     onPress={updateWifi}>Actualizar Wi-Fi de dispositivos</Primary>
-   {wifiMessage ? <Info>{wifiMessage}</Info> : null}
+    <DevicesNotice title={savedName || 'Equipo principal'}>{statusLabel(gateway)}</DevicesNotice>
+    <DeviceField label="Nombre del equipo principal" value={name} editable={!busy}
+      onChangeText={value => { setName(value); setSaved(false); }} />
+    {error ? <DevicesNotice title="No se pudo guardar" tone="error">{error}</DevicesNotice> : null}
+    {saved ? <DevicesNotice title="Nombre guardado">El cambio ya quedó registrado.</DevicesNotice> : null}
+    <DevicesAction loading={busy}
+      disabled={busy || updatingWifi || !name.trim() || name.trim().length > 120 || name.trim() === savedName}
+      onPress={save}>Guardar nombre</DevicesAction>
+    <DevicesNotice title="Si los equipos no reconectan">
+      Usa la red y contraseña ya guardadas en el equipo principal. No agrega equipos ni borra su configuración.
+    </DevicesNotice>
+    <DevicesAction secondary loading={updatingWifi} disabled={busy || gateway.online !== true}
+      onPress={updateWifi}>Actualizar Wi-Fi de equipos</DevicesAction>
+    {wifiMessage ? <DevicesNotice title="Actualización lista">{wifiMessage}</DevicesNotice> : null}
   </>;
 }
 
 function GatewayDetails({ gatewayId }) {
   const state = useData('getGateway', { gatewayId });
-  return <><LoadState state={state}>{state.data && <GatewayEditor gateway={state.data} />}</LoadState>
-   <Primary variant="light" onPress={state.reload}>Actualizar gateway</Primary></>;
+  return <>
+    {state.loading ? <DevicesNotice title="Cargando equipo principal">Estamos consultando sus datos.</DevicesNotice> : null}
+    {state.error
+      ? <>
+        <DevicesNotice title="No pudimos cargar el equipo principal" tone="error">Revisa tu conexión y vuelve a intentarlo.</DevicesNotice>
+        <DevicesAction secondary onPress={state.reload}>Reintentar</DevicesAction>
+      </>
+      : state.data ? <GatewayEditor gateway={state.data} /> : null}
+    <DevicesAction secondary onPress={state.reload}>Actualizar equipo principal</DevicesAction>
+  </>;
 }
 
 export default function RegisteredDevicesScreen({ go }) {
@@ -71,27 +111,39 @@ export default function RegisteredDevicesScreen({ go }) {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, pages - 1);
   const visible = filtered.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  const count = filtered.length ? `${filtered.length} ${filtered.length === 1 ? 'equipo' : 'equipos'}` : '';
 
-  return <Shell go={go} title={d.gateway ? 'Gateway y nodos' : 'Mis nodos'} subtitle={d.gateway ? d.gateway.name : 'Nodos de tu sucursal, agrupados por tipo.'}>
-   {d.gateway && <GatewayDetails key={d.gateway.id} gatewayId={d.gateway.id} />}
-   <SectionLabel>Tipo de nodo</SectionLabel>
-   {GROUPS.map(item => <Primary key={item.id} variant="light"
-     onPress={() => setGroup(item.id)}>
-     {`${group === item.id ? '✓ ' : ''}${item.label}`}
-   </Primary>)}
-   <SectionLabel>{`${current.label} (${filtered.length})`}</SectionLabel>
-   <LoadState state={state}>
-    {visible.length === 0 && <Info title="Sin nodos">
-      {current.types ? `No hay nodos de ${current.label.toLowerCase()} en esta vista.` : 'Agrega el primer nodo de tu tienda.'}
-    </Info>}
-    {visible.map(device => <NavRow key={device.id} label={device.name || `${deviceLabel(device)} · ${device.displayCode}`} detail={`${statusLabel(device)}${device.location ? ' · ' + device.location : ''}`} onPress={() => { d.selectDevice(device); go(device.type === 'guide' ? 'guide' : device.type === 'occupancy' ? 'aforo-detail' : 'camera-detail'); }} />)}
-   </LoadState>
-   {filtered.length > PAGE_SIZE && <>
-     <Copy>{`Página ${safePage + 1} de ${pages}`}</Copy>
-     <Primary variant="light" disabled={safePage === 0} onPress={() => setPage(value => Math.max(0, value - 1))}>‹ Anterior</Primary>
-     <Primary variant="light" disabled={safePage >= pages - 1} onPress={() => setPage(value => Math.min(pages - 1, value + 1))}>Siguiente ›</Primary>
-   </>}
-   <Primary variant="light" onPress={state.reload}>Actualizar nodos</Primary>
-   <Primary onPress={() => go('add-device')}>Agregar nodo</Primary>
-  </Shell>;
+  return <DevicesPage go={go} title="Equipos">
+    {d.gateway ? <GatewayDetails key={d.gateway.id} gatewayId={d.gateway.id} /> : null}
+
+    <FilterChips items={GROUPS} selected={group} onSelect={setGroup} />
+
+    <DevicesSection title={current.label} count={count}>
+      {state.loading
+        ? <DevicesNotice title="Cargando equipos">Estamos consultando los equipos de tu tienda.</DevicesNotice>
+        : state.error
+          ? <>
+            <DevicesNotice title="No pudimos cargar los equipos" tone="error">Revisa tu conexión y vuelve a intentarlo.</DevicesNotice>
+            <View style={D.pad}><DevicesAction secondary onPress={state.reload}>Reintentar</DevicesAction></View>
+          </>
+          : visible.length === 0
+            ? <DevicesNotice title="Sin equipos">
+              {current.types ? `No hay equipos de ${current.label.toLowerCase()} en esta vista.` : 'Agrega el primer equipo de tu tienda.'}
+            </DevicesNotice>
+            : <>
+              {visible.map((device, index) => <DeviceRow key={device.id}
+                name={device.name || deviceLabel(device)} detail={device.location || undefined}
+                status={connection(device)} separated={index > 0}
+                onPress={() => { d.selectDevice(device); go(destination(device)); }} />)}
+              <View style={D.pad}>
+                <DevicesPager page={safePage + 1} totalPages={pages}
+                  onPrevious={() => setPage(value => Math.max(0, value - 1))}
+                  onNext={() => setPage(value => Math.min(pages - 1, value + 1))} />
+              </View>
+            </>}
+    </DevicesSection>
+
+    <DevicesAction secondary onPress={state.reload}>Actualizar equipos</DevicesAction>
+    <DevicesAction onPress={() => go('add-device')}>Agregar equipo</DevicesAction>
+  </DevicesPage>;
 }

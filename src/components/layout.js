@@ -1,58 +1,80 @@
 import { Image, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { colors as C } from '../theme/colors';
 import { layoutStyles as L } from '../theme/layout';
-import { navIcons, clientNavIcons } from '../theme/assets';
+import { clientNavIcons } from '../theme/assets';
+import { useSafeInsets } from './safeArea';
 import { useAlertBadge } from '../utils/useAlertBadge';
 import { badgeLabel } from '../utils/alertBadgeModel';
+import { homeStyles as H } from '../theme/home';
+import { styles as legacyNavStyles } from '../theme/styles';
+import { STAFF_TABS, staffBackLabel } from '../utils/staffNavigation';
+import StaffTabIcon from './StaffTabIcon';
+import HeartIcon from './HeartIcon';
 
 // Primitivas del rediseño. Todo lo que sigue está medido sobre los frames de
 // Figma: contenedor 374, filas de 58, campos de 52/73, radios 16/20/24.
 
-export function BottomNav({ go, active }) {
+export function BottomNav({ go, active, appearance, disabled = false }) {
+  const soft = appearance === 'soft';
+  const floating = appearance === 'floating';
   const { count, markSeen } = useAlertBadge();
-  return <View style={L.nav}>{[['home', 'Inicio'], ['panel', 'Panel'], ['alerts', 'Alertas'], ['settings', 'Ajustes']].map(([id, label]) => {
+  return <View style={soft ? H.navigation : floating ? legacyNavStyles.nav : L.nav}>{STAFF_TABS.map(([id, label]) => {
     const badge = id === 'alerts' ? badgeLabel(count) : '';
     return <Pressable key={id} accessibilityRole="button"
+      disabled={disabled} accessibilityState={{ selected: active === id, disabled }}
       accessibilityLabel={badge ? `${label}, ${count} nuevas` : label}
-      onPress={() => { if (id === 'alerts') markSeen(); go?.(id); }} style={L.navItem}>
-      <Image source={navIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />
-      <Text style={[L.navText, active === id && L.navTextActive]}>{label}</Text>
+      onPress={() => { if (disabled) return; if (id === 'alerts') markSeen(); go?.(id); }}
+      style={soft ? H.navItem : floating ? [legacyNavStyles.navItem, active === id && legacyNavStyles.navSelected] : L.navItem}>
+      {soft ? <View style={[H.navIconWrap, active === id && H.navSelected]}><StaffTabIcon name={id} /></View>
+        : <StaffTabIcon name={id} color={active === id ? C.navActive : C.navIdle} />}
+      <Text style={soft ? [H.navText, active === id && H.navTextSelected]
+        : floating ? legacyNavStyles.navText : [L.navText, active === id && L.navTextActive]}>{label}</Text>
       {badge ? <View style={L.navBadge}><Text style={L.navBadgeText}>{badge}</Text></View> : null}
     </Pressable>;
   })}</View>;
 }
 
-export function ClientBottomNav({ go, active }) {
+export function ClientBottomNav({ go, active, appearance, disabled = false }) {
+  const soft = appearance === 'soft';
   const tabs = [
     ['home', 'Inicio'],
     ['search', 'Buscar'],
     ['map', 'Mapa'],
-    ['purchases', 'Compras'],
+    ['favorites', 'Favoritos'],
     ['profile', 'Perfil'],
   ];
-  return <View style={L.nav}>{tabs.map(([id, label]) =>
-    <Pressable key={id} accessibilityRole="button" accessibilityLabel={label} onPress={() => go?.(id)} style={L.navItem}>
-      <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />
-      <Text style={[L.navText, active === id && L.navTextActive]}>{label}</Text>
+  return <View style={soft ? H.navigation : L.nav}>{tabs.map(([id, label]) =>
+    <Pressable key={id} accessibilityRole="button" accessibilityLabel={label}
+      disabled={disabled} accessibilityState={{ selected: active === id, disabled }}
+      onPress={() => { if (!disabled) go?.(id); }} style={soft ? H.navItem : L.navItem}>
+      {soft ? <View style={[H.navIconWrap, active === id && H.navSelected]}>
+        {id === 'favorites' ? <HeartIcon color={active === id ? C.navActive : C.navIdle} />
+          : <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />}
+      </View> : id === 'favorites' ? <HeartIcon color={active === id ? C.navActive : C.navIdle} />
+        : <Image source={clientNavIcons[id]} style={[L.navIcon, { tintColor: active === id ? C.navActive : C.navIdle }]} />}
+      <Text style={soft ? [H.navText, active === id && H.navTextSelected] : [L.navText, active === id && L.navTextActive]}>{label}</Text>
     </Pressable>)}</View>;
 }
 
-export function Screen({ children, go, active, nav: Nav = BottomNav, scrollEnabled = true }) {
-  return <View style={L.screen}><ScrollView scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={L.scroll}>{children}</ScrollView>
-    {go && Nav ? <Nav go={go} active={active} /> : null}</View>;
+export function Screen({ children, go, active, nav: Nav = BottomNav, scrollEnabled = true, appearance }) {
+  const insets = useSafeInsets();
+  return <View style={L.screen}><ScrollView style={{ flex: 1 }} scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled" contentContainerStyle={[L.scroll, { paddingBottom: (L.scroll.paddingBottom || 20) + insets.bottom }]}>{children}</ScrollView>
+    {go && Nav ? <Nav go={go} active={active} appearance={appearance} /> : null}</View>;
 }
 
-export function ClientScreen({ children, go, active, scrollEnabled = true }) {
-  return <Screen go={go} active={active} nav={ClientBottomNav} scrollEnabled={scrollEnabled}>{children}</Screen>;
+export function ClientScreen({ children, go, active, scrollEnabled = true, appearance }) {
+  return <Screen go={go} active={active} nav={ClientBottomNav} scrollEnabled={scrollEnabled} appearance={appearance}>{children}</Screen>;
 }
 
 export function AuthScreen({ children }) {
-  return <View style={L.screen}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={L.authScroll}>{children}</ScrollView></View>;
+  const insets = useSafeInsets();
+  return <View style={L.screen}><ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={[L.authScroll, { paddingBottom: (L.authScroll.paddingBottom || 20) + insets.bottom }]}>{children}</ScrollView></View>;
 }
 
 export function Head({ title, subtitle, back, onBack, big = false }) {
-  return <View>{back ? <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${back}`} onPress={onBack} style={L.backLinkWrap}>
-    <Text style={L.backLink}>‹  {back}</Text></Pressable> : null}
+  const backLabel = staffBackLabel(back);
+  return <View>{back ? <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${backLabel}`} onPress={onBack} style={L.backLinkWrap}>
+    <Text style={L.backLink}>‹  {backLabel}</Text></Pressable> : null}
     <Text accessibilityRole="header" style={big ? L.h1 : L.h2}>{title}</Text>
     {subtitle ? <Text style={L.subtitle}>{subtitle}</Text> : null}</View>;
 }

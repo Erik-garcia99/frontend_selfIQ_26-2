@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
-import { Shell, Copy, ErrorNotice, LoadState, useData, useDevices, FieldCard, Primary, Info, SectionLabel } from './DeviceUI';
+import { useData, useDevices } from './DeviceUI';
+import { Shell, Copy, ErrorNotice, LoadState, FieldCard, Primary, Info, Status } from './GuideUI';
+import { guideStyles as G } from '../../theme/guide';
 import { createGuideRequest, getGuideRequest, cancelGuideRequest, newIdempotencyKey } from '../../services/guideService';
 import { guideIsOpen, ledStateLabel, guideControlError } from './guideControl';
 
@@ -86,8 +89,8 @@ export function GuideControl({ go, branchId, accessToken, nodeId, back }) {
       update(row.productId, result);
       if (result.status === 'failed' || result.status === 'expired') {
         setError(result.reason === 'node_rejected'
-          ? 'El nodo rechazó el encendido (canal ocupado o fuera de plazo). Comprueba que el LED no esté en otra guía.'
-          : 'El encendido quedó sin confirmar. El LED puede estar apagado; revisa su estado antes de reintentar.');
+          ? 'La guía rechazó el encendido. Comprueba que esta luz no esté ocupada.'
+          : 'No se confirmó el encendido. Revisa el estado de la luz antes de reintentar.');
       }
     } catch (failure) {
       if (!alive.current) return;
@@ -119,25 +122,26 @@ export function GuideControl({ go, branchId, accessToken, nodeId, back }) {
   }
 
   return <Shell go={go} title="Control de LED" back={back} busy={busy}>
-    <Info>Solo se muestran productos con LED asociado. Puedes encender varios LED a la vez: cada sesión dura hasta 60 segundos y su OFF apaga solo ese LED. No requiere cámara ni ROI. El estado indica la última respuesta del nodo, no una medición óptica.</Info>
-    <FieldCard label="Buscar producto o estante" value={query} onChangeText={setQuery} placeholder="Nombre, SKU o estante" />
-    <SectionLabel>Productos con LED</SectionLabel>
+    <FieldCard label="Buscar producto o estante" value={query} onChangeText={setQuery} placeholder="Buscar…" />
     <LoadState state={associations}>
       {rows.map(row => {
         const state = sessions[row.productId];
         const open = guideIsOpen(state);
+        const label = ledStateLabel(state).replace(/^ON$/, 'Encendido').replace(/^OFF$/, 'Apagado');
+        const remaining = state?.remainingSeconds ?? state?.ttlSeconds;
         return <Info key={row.productId} title={row.productName}>
-          <Copy>{`LED ${row.channel + 1}${row.lightName ? ` · ${row.lightName}` : ''} · ${row.shelfName || 'Sin estante'}`}</Copy>
-          {row.sku ? <Copy>{`SKU: ${row.sku}`}</Copy> : null}
-          <Copy>{`Estado: ${ledStateLabel(state)}`}</Copy>
-          {open && <Copy>{`Sesión en curso · ${state.remainingSeconds ?? state.ttlSeconds ?? 60} s`}</Copy>}
-          <Primary disabled={!ready || busy || open} onPress={() => start(row)}>ON · Encender LED {row.channel + 1}</Primary>
-          <Primary variant="light" disabled={busy || !open} onPress={() => stop(row.productId)}>OFF · Apagar LED {row.channel + 1}</Primary>
+          <Copy>{`LED ${row.channel + 1} · ${row.shelfName || 'Sin estante'}`}</Copy>
+          <Status label={`Estado: ${label}`} warning={!!state && (label === 'Desconocido' || !!state.closing)} />
+          {open && Number.isFinite(remaining) ? <Copy>{`${remaining} s restantes`}</Copy> : null}
+          <View style={G.actions}>
+            <Primary accessibilityLabel={`ON · Encender LED ${row.channel + 1}`} disabled={!ready || busy || open} onPress={() => start(row)}>Encender</Primary>
+            <Primary accessibilityLabel={`OFF · Apagar LED ${row.channel + 1}`} variant="light" disabled={busy || !open} onPress={() => stop(row.productId)}>Apagar</Primary>
+          </View>
         </Info>;
       })}
-      {!rows.length && <Info>{term ? 'Ninguna asociación coincide con la búsqueda.' : 'No hay productos con LED asociado. Configura y asocia un LED antes de intentar encenderlo.'}</Info>}
+      {!rows.length && <Info title={term ? 'Sin resultados' : 'Aún no hay productos con luz'} />}
     </LoadState>
-    <Primary variant="light" disabled={busy} onPress={associations.reload}>Actualizar asociaciones</Primary>
+    <Primary variant="light" disabled={busy || associations.loading} onPress={associations.reload}>Actualizar</Primary>
     <ErrorNotice message={error} />
   </Shell>;
 }

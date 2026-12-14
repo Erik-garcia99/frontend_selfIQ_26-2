@@ -4,34 +4,45 @@ import { colors as C } from '../theme/colors';
 import { dialogStyles as D } from '../theme/dialog';
 import { styles } from '../theme/styles';
 import { temperaturePresentation } from '../utils/temperature';
+import { homeStyles as H } from '../theme/home';
+import ArrowUpRight from './ArrowUpRight';
+import NoReading from './NoReading';
+import { homeReading } from '../utils/homeReading';
 
 const backgrounds = { cold: C.blue, comfortable: C.greenSoft, hot: '#FFC7C4', unavailable: C.border };
 
 // Reutiliza el recuadro original dentro de Aforo actual; no agrega tarjetas a Inicio.
-export default function TemperatureIndicator({ telemetry }) {
+export default function TemperatureIndicator({ telemetry, appearance }) {
+  const home = appearance === 'home';
   const [expanded, setExpanded] = useState(false);
   const { branches, branchId, selectBranch, data, loading, refresh } = telemetry;
   const reading = temperaturePresentation(telemetry);
+  const current = home ? homeReading(telemetry, 'temperature_c') : null;
+  const hideValue = home && !current.available;
+  const status = hideValue ? current.status : reading.status;
   const branch = branches.find((item) => item.id === branchId);
-  const backgroundColor = backgrounds[reading.tone];
+  const backgroundColor = backgrounds[hideValue ? 'unavailable' : reading.tone];
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Temperatura: ${reading.label}. ${reading.status}. Ver detalles.`}
-      accessibilityHint="Consulta la última medición, cambia de sucursal o vuelve a intentar la consulta."
-      onPress={() => setExpanded(true)} style={[styles.temp, { backgroundColor }]}>
-      <Text style={styles.tempTitle}>Temperatura</Text>
-      <Text accessibilityLiveRegion="polite" style={styles.tempValue}>{reading.label}</Text>
-      {reading.tone === 'unavailable' && <Text style={s.status}>{reading.status}</Text>}
+    <Pressable accessibilityRole="button" accessibilityLabel={`Temperatura: ${hideValue ? status : `${reading.label}. ${status}`}. Ver detalles.`}
+      accessibilityHint={home ? 'Consulta la última medición o vuelve a intentar la consulta.' : 'Consulta la última medición, cambia de sucursal o vuelve a intentar la consulta.'}
+      onPress={() => setExpanded(true)} style={[styles.temp, { backgroundColor }, home && H.temperature]}>
+      {home ? <View style={H.temperatureHeader}><Text style={H.temperatureTitle}>Temperatura</Text><ArrowUpRight /></View>
+        : <Text style={styles.tempTitle}>Temperatura</Text>}
+      {hideValue ? <NoReading /> : <Text accessibilityLiveRegion="polite" style={home ? H.temperatureValue : styles.tempValue}>{reading.label}</Text>}
+      {home ? <Text style={H.temperatureStatus}>{status}</Text>
+        : reading.tone === 'unavailable' && <Text style={s.status}>{reading.status}</Text>}
     </Pressable>
     <Modal transparent visible={expanded} animationType="fade" onRequestClose={() => setExpanded(false)}>
       <View style={D.layer}><View accessibilityViewIsModal style={[D.card, { borderTopColor: backgroundColor }]}>
         <ScrollView contentContainerStyle={s.details}>
           <Text style={[D.title, s.light]}>Temperatura</Text>
           {branch && <Text style={D.hint}>{branch.name}</Text>}
-          <Text style={[D.title, { color: backgroundColor }]}>{reading.label} · {reading.status}</Text>
-          <Text accessibilityLiveRegion="polite" style={D.message}>{reading.detail}</Text>
-          {telemetry.error ? <Text style={D.hint}>Motivo: {telemetry.error}{telemetry.errorStatus ? ` (HTTP ${telemetry.errorStatus})` : ''}</Text> : null}
+          {hideValue ? <><NoReading color={C.dialogText} /><Text style={D.message}>{status}</Text></>
+            : <Text style={[D.title, { color: backgroundColor }]}>{reading.label} · {reading.status}</Text>}
+          <Text accessibilityLiveRegion="polite" style={D.message}>{hideValue ? 'Intenta actualizar la temperatura.' : reading.detail}</Text>
+          {!home && telemetry.error ? <Text style={D.hint}>Motivo: {telemetry.error}{telemetry.errorStatus ? ` (HTTP ${telemetry.errorStatus})` : ''}</Text> : null}
           {data?.measured_at && <Text style={D.hint}>Última medición: {new Date(data.measured_at).toLocaleString('es-MX')}</Text>}
-          {branches.length > 1 && <View style={s.branches}>
+          {!home && branches.length > 1 && <View style={s.branches}>
             <Text style={D.message}>Consultar sucursal</Text>
             {branches.map((item) => <Pressable key={item.id} accessibilityRole="button"
               accessibilityState={{ selected: item.id === branchId }}
