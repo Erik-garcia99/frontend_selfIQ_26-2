@@ -22,7 +22,10 @@ test('un 401 renueva la sesión, reintenta una vez y conserva idempotencia y ver
       ? jsonResponse(401, { detail: 'Token expirado' })
       : jsonResponse(200, { ok: true });
   };
-  setUnauthorizedHandler(async () => 'token-renovado');
+  setUnauthorizedHandler(async (failedAccessToken) => {
+    assert.equal(failedAccessToken, 'token-viejo');
+    return 'token-renovado';
+  });
   try {
     const data = await apiRequest('/branches/b-1/devices', {
       method: 'PATCH',

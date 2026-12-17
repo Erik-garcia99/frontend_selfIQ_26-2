@@ -207,7 +207,7 @@ export function LiveAlertChecks({ result }) {
     })}
     {Object.entries(result.sources || {}).map(([source, state]) => <View key={source} style={S.detail}>
       <Text style={S.sectionLabel}>{typeLabels[source] || 'Otra revisión'}</Text>
-      <Text style={S.muted}>{['signed_heartbeat_monitor', 'roi_state_monitor'].includes(state) ? 'Revisión configurada' : state === 'not_connected' ? 'Sin activar' : 'Sin información'}</Text>
+      <Text style={S.muted}>{['signed_heartbeat_monitor', 'roi_state_monitor', 'environment_monitor'].includes(state) ? 'Revisión configurada' : state === 'not_connected' ? 'Sin activar' : 'Sin información'}</Text>
     </View>)}
   </View>;
 }

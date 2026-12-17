@@ -80,23 +80,29 @@ export function AuthProvider({ children }) {
 
   // Devuelve el access_token nuevo al cliente HTTP para que reintente la
   // petición original. Varios 401 simultáneos comparten UNA SOLA renovación.
-  const handleUnauthorized = useCallback(async () => {
+  const handleUnauthorized = useCallback(async (failedAccessToken) => {
     const current = sessionRef.current;
     if (!current?.refresh_token) {
       signOut();
       return null;
     }
     const ownGeneration = generation.current;
-    // Si otra petición ya rotó la sesión, reutilizamos ese resultado: el
-    // refresh anterior ya no sirve y volver a usarlo cerraría la sesión.
-    if (refreshedCache.current?.generation === ownGeneration) {
+    // Un 401 tardío puede venir de una petición enviada antes de la rotación.
+    // Reintentar con la sesión actual evita volver a usar el refresh anterior.
+    if (failedAccessToken && failedAccessToken !== current.access_token) {
+      return current.access_token;
+    }
+    // La caché solo resuelve 401 del token sustituido, nunca del token nuevo:
+    // cuando este último expire debe poder renovarse de nuevo.
+    if (refreshedCache.current?.generation === ownGeneration &&
+        refreshedCache.current.accessToken === failedAccessToken) {
       return refreshedCache.current.value.access_token;
     }
     if (!refreshInFlight.current) {
       refreshInFlight.current = requestRefresh(current.refresh_token)
         .then((value) => {
           if (generation.current === ownGeneration) {
-            refreshedCache.current = { generation: ownGeneration, value };
+            refreshedCache.current = { generation: ownGeneration, accessToken: failedAccessToken, value };
           }
           return value;
         })

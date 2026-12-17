@@ -80,7 +80,7 @@ export async function apiRequest(path, options = {}) {
     // El bodies y las cabeceras de idempotencia/versión se reenvían idénticos.
     if (attempt.response.status === 401 && accessToken && !isAuthPath(path)) {
       let refreshed = null;
-      try { refreshed = await onUnauthorized?.(); }
+      try { refreshed = await onUnauthorized?.(accessToken); }
       catch { /* sesión inválida: se propaga el 401 original */ }
       if (refreshed && refreshed !== accessToken) {
         attempt = await send(path, options, refreshed);
