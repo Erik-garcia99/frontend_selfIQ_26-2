@@ -9,8 +9,8 @@ No equivale a una revisión visual en un teléfono. WEB queda fuera del alcance.
   `ThresholdsUI.js`, usando los tokens de Inicio y las acciones y avisos de
   Ocupación por cámara. Tarjetas por zona, ayudas, campos numéricos, estado de
   foco, navegación suave con Tienda activa y regreso a Ocupación por cámara.
-- Se mantienen permisos, validación, contrato de guardado y advertencia de que
-  guardar en el sistema no aplica todavía la configuración a la cámara.
+- Se mantienen permisos, validación y contrato de guardado. Se retiró el aviso
+  confuso sobre aplicación a la cámara; solo se confirma «Umbrales guardados».
 - `src/screens/devices/DeleteDeviceScreen.js`: la ruta real
   **Equipos → Ver todos → Control de aforo → Eliminar equipo** llegaba a la
   rama genérica antigua. Ahora usa el marco actual, botones de peligro suaves,

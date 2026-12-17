@@ -89,7 +89,7 @@ export default function ThresholdsScreen({ go }) {
         slots_rows: item.config.slots_rows ?? null,
         slots_cols: item.config.slots_cols ?? null,
       });
-      setMessage('Guardado en el sistema. Esto todavía no se aplica a la cámara.');
+      setMessage('Umbrales guardados.');
       await load();
     } catch (failure) {
       if (failure.status === 409) {
@@ -109,7 +109,6 @@ export default function ThresholdsScreen({ go }) {
     {message ? <ShelfStatesNotice title="Resultado">{message}</ShelfStatesNotice> : null}
     {error ? <ShelfStatesNotice tone="error" title="Revisa esto">{error}</ShelfStatesNotice> : null}
     {loading ? <ShelfStatesNotice title="Cargando">Consultando la configuración guardada…</ShelfStatesNotice> : null}
-    <ShelfStatesNotice title="Cómo se guardan los cambios">Los umbrales se guardan en el sistema. Esto todavía no se aplica a la cámara.</ShelfStatesNotice>
     {items.map(item => <ThresholdCard key={item.roi_id} item={item}
       draft={drafts[item.roi_id] || {}} editable={editable} busy={loading || Boolean(saving)}
       saving={saving === item.roi_id} onChange={(field, text) => change(item.roi_id, field, text)}

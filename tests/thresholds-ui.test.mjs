@@ -37,12 +37,13 @@ test('mantiene permisos y bloquea campos y navegación durante el guardado', () 
   assert.match(ui, /appearance="soft" disabled=\{busy\}/);
 });
 
-test('no cambia el contrato de configuración ni promete aplicar a la cámara', () => {
+test('conserva el contrato y confirma el guardado sin avisos confusos', () => {
   for (const field of ['base_version', 'expected_product_id', 'visual_capacity_units',
     'threshold_empty_pct', 'threshold_low_pct', 'threshold_medium_pct', 'confirm_samples',
     'virtual_slots_enabled', 'slots_rows', 'slots_cols']) assert.ok(screen.includes(`${field}:`));
   assert.match(screen, /validateThresholds\(drafts\[item.roi_id\] \|\| \{\}\)/);
-  assert.match(screen, /Esto todavía no se aplica a la cámara/);
+  assert.match(screen, /setMessage\('Umbrales guardados\.'\)/);
+  assert.doesNotMatch(screen, /todavía no se aplica|Cómo se guardan los cambios/);
   assert.match(screen, /failure.status === 409/);
 });
 
