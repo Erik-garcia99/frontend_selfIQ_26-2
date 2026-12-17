@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapScene from './MapScene';
 import MapPalette from './MapPalette';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
 import { boundCamera, mapElementLabel, mapFigureHandles, mapKindLabels, mapPoint, mapTransform, pickMapElement,
   pickMapResizeHandle, touchFrame, zoomMap } from '../../utils/mapViewport';
 import { MAX_MAP_ELEMENTS } from '../../utils/mapEditor';
@@ -182,7 +182,7 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
       ['→', 'derecha', 60, 0, 'M5 12h14m-7-7 7 7-7 7'],
     ].map(([symbol, label, dx, dy, path]) => <MapControl key={label} mapFirst={mapFirst}
       label={`Mover vista hacia ${label}`} disabled={!ready || camera.zoom <= 1}
-      icon={mapFirst ? <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={C.navy}
+      icon={mapFirst ? <Svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={T.primary}
         strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" accessible={false}>
         <Path d={path} />
       </Svg> : undefined}
@@ -261,15 +261,15 @@ export function MapViewportContent({ document, onGestureActive, selectedElementI
 
 const styles = StyleSheet.create({
   card: { gap: 12 },
-  title: { color: C.navy, fontSize: 17, fontWeight: '700' },
-  copy: { color: C.muted, fontSize: 14, lineHeight: 21 },
-  viewport: { height: 320, width: '100%', overflow: 'hidden', backgroundColor: '#edf1f5',
-    borderRadius: 16, borderWidth: 1, borderColor: C.border },
+  title: { color: T.text, fontSize: 18, fontWeight: '600' },
+  copy: { color: T.secondary, fontSize: 14, lineHeight: 21 },
+  viewport: { height: 320, width: '100%', overflow: 'hidden', backgroundColor: T.background,
+    borderRadius: 24, borderWidth: 1, borderColor: T.border },
   controls: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  control: { minHeight: 44, minWidth: 44, paddingHorizontal: 12, alignItems: 'center',
-    justifyContent: 'center', backgroundColor: '#fff', borderWidth: 1, borderColor: C.border, borderRadius: 12 },
-  controlText: { color: C.navy, fontSize: 14, fontWeight: '600' },
+  control: { minHeight: 48, minWidth: 48, paddingHorizontal: 16, alignItems: 'center',
+    justifyContent: 'center', backgroundColor: T.soft, borderWidth: 1, borderColor: T.border, borderRadius: 24 },
+  controlText: { color: T.primary, fontSize: 14, fontWeight: '600' },
   disabled: { opacity: 0.4 },
-  item: { minHeight: 44, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: C.border },
-  selected: { backgroundColor: '#e0f3ef', borderColor: '#006b65' },
+  item: { minHeight: 48, padding: 16, borderRadius: 20, borderWidth: 1, borderColor: T.border },
+  selected: { backgroundColor: T.selected, borderColor: T.primary },
 });

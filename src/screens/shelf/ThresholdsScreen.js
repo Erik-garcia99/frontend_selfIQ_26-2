@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Head, Info, Primary, Screen, TextField } from '../../components/layout';
+import { ThresholdCard, ThresholdsPage } from './ThresholdsUI';
+import { ShelfStatesAction, ShelfStatesNotice } from './ShelfStatesUI';
 import { useAuth } from '../../context/AuthContext';
 import { useDevices } from '../../context/DeviceContext';
 import { listRoiConfigs, saveRoiConfig } from '../../services/physicalConfigService';
@@ -28,12 +29,17 @@ export default function ThresholdsScreen({ go }) {
   const [items, setItems] = useState([]);
   const [drafts, setDrafts] = useState({});
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    if (!branchId || !accessToken) return;
+    if (!branchId || !accessToken) {
+      setItems([]);
+      setDrafts({});
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -64,11 +70,12 @@ export default function ThresholdsScreen({ go }) {
   }));
 
   const save = async (item) => {
-    if (!editable) return;
+    if (!editable || saving || loading) return;
     setMessage('');
+    setError('');
     const result = validateThresholds(drafts[item.roi_id] || {});
     if (result.error) { setError(result.error); return; }
-    setSaving(true);
+    setSaving(item.roi_id);
     try {
       await saveRoiConfig(accessToken, branchId, item.roi_id, {
         base_version: Number(item.config.version),
@@ -92,30 +99,23 @@ export default function ThresholdsScreen({ go }) {
         setError(failure.message || 'No se pudo guardar la configuración.');
       }
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   };
 
-  return <Screen go={go} active="home">
-    <Head title="Umbrales de ocupación" subtitle="Define cuándo una zona es media, baja o agotada." big />
-    {!editable ? <Info title="Sin permisos">Tu rol puede consultar estados, pero no ajustar umbrales.</Info> : null}
-    {message ? <Info title="Resultado">{message}</Info> : null}
-    {error ? <Info title="Revisa esto">{error}</Info> : null}
-    {loading ? <Info title="Cargando">Consultando la configuración guardada…</Info> : null}
-    {items.map(item => {
-      const draft = drafts[item.roi_id] || {};
-      return <Info key={item.roi_id} title={`${item.roi_name || 'Zona'} · ${item.sku || 'sin SKU'}`}>
-        <TextField label="Agotado hasta (%)" value={draft.empty} editable={editable}
-          keyboardType="decimal-pad" onChangeText={text => change(item.roi_id, 'empty', text)} />
-        <TextField label="Bajo hasta (%)" value={draft.low} editable={editable}
-          keyboardType="decimal-pad" onChangeText={text => change(item.roi_id, 'low', text)} />
-        <TextField label="Medio hasta (%)" value={draft.medium} editable={editable}
-          keyboardType="decimal-pad" onChangeText={text => change(item.roi_id, 'medium', text)} />
-        <TextField label="Muestras para confirmar" value={draft.samples} editable={editable}
-          keyboardType="numeric" onChangeText={text => change(item.roi_id, 'samples', text)} />
-        <Primary onPress={() => save(item)} loading={saving} disabled={!editable}>Guardar en el sistema</Primary>
-      </Info>;
-    })}
-    {!loading && items.length === 0 ? <Info title="Sin zonas">Configura una zona y su producto antes de ajustar umbrales.</Info> : null}
-  </Screen>;
+  return <ThresholdsPage go={go} busy={Boolean(saving)}>
+    {!branchId ? <ShelfStatesNotice title="Elige una tienda">Selecciona una tienda desde Ocupación por cámara para ajustar sus umbrales.</ShelfStatesNotice> : null}
+    {!editable ? <ShelfStatesNotice title="Sin permisos">Tu rol puede consultar estados, pero no ajustar umbrales.</ShelfStatesNotice> : null}
+    {message ? <ShelfStatesNotice title="Resultado">{message}</ShelfStatesNotice> : null}
+    {error ? <ShelfStatesNotice tone="error" title="Revisa esto">{error}</ShelfStatesNotice> : null}
+    {loading ? <ShelfStatesNotice title="Cargando">Consultando la configuración guardada…</ShelfStatesNotice> : null}
+    <ShelfStatesNotice title="Cómo se guardan los cambios">Los umbrales se guardan en el sistema. Esto todavía no se aplica a la cámara.</ShelfStatesNotice>
+    {items.map(item => <ThresholdCard key={item.roi_id} item={item}
+      draft={drafts[item.roi_id] || {}} editable={editable} busy={loading || Boolean(saving)}
+      saving={saving === item.roi_id} onChange={(field, text) => change(item.roi_id, field, text)}
+      onSave={() => save(item)} />)}
+    {!loading && !error && branchId && items.length === 0 ? <ShelfStatesNotice title="Sin zonas">Configura una zona y su producto antes de ajustar umbrales.</ShelfStatesNotice> : null}
+    {error && branchId ? <ShelfStatesAction secondary onPress={load} disabled={Boolean(saving)}
+      loading={loading} loadingLabel="Recargando…">Recargar configuración</ShelfStatesAction> : null}
+  </ThresholdsPage>;
 }

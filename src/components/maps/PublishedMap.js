@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Text, View } from 'react-native';
 import { Info, Primary } from '../layout';
 import { mapService } from '../../services/mapService';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
 import MapViewport from './MapViewport';
 import MapSheet from './MapSheet';
 import { MapDisclosure } from './MapUI';
@@ -56,7 +56,7 @@ export function PublishedMapContent({ branchId, accessToken, onGestureActive, hi
   // la pantalla. La composición antigua sigue disponible sin esta opción.
   const customer = appearance === 'customer';
   if (appearance === 'staff' || customer) return <View style={S.section}>
-    {state.loading ? <ActivityIndicator color={C.navy} /> : state.error ? <Info>{state.error}</Info>
+    {state.loading ? <ActivityIndicator color={T.primary} /> : state.error ? <Info>{state.error}</Info>
       : !data?.document ? <Info>Esta sucursal todavía no tiene un mapa publicado. Puedes consultar sus estantes.</Info>
       : <>
         <MapViewport document={data.document} mode="pan" mapFirst compact
@@ -88,11 +88,11 @@ export function PublishedMapContent({ branchId, accessToken, onGestureActive, hi
     <Primary variant="light" disabled={state.loading} onPress={reload}>{state.error ? 'Reintentar' : 'Actualizar mapa'}</Primary>
   </View>;
   return <View style={{ gap: 12, marginTop: 16 }}>
-    <Text style={{ color: C.navy, fontWeight: '700', fontSize: 17 }}>Mapa publicado</Text>
-    {state.loading ? <ActivityIndicator color={C.navy} /> : state.error ? <Info>{state.error}</Info>
+    <Text style={S.sectionTitle}>Mapa publicado</Text>
+    {state.loading ? <ActivityIndicator color={T.primary} /> : state.error ? <Info>{state.error}</Info>
       : !data?.document ? <Info>Esta sucursal todavía no tiene un mapa publicado. Puedes seguir usando la lista de estantes.</Info>
       : <>
-        <Text style={{ color: C.muted }}>Versión publicada: {data.version}</Text>
+        <Text style={S.detail}>Versión publicada: {data.version}</Text>
         {data.status === 'needs_update' ? <Info title="El mapa necesita actualización">Algunos estantes ya no están disponibles. El croquis se conserva para orientarte, pero esas ubicaciones no se ofrecen.</Info> : null}
         {missingHighlight ? <Info title="Este estante no está en el plano">
           El producto pertenece a un estante registrado, pero ese estante todavía no aparece en el croquis publicado. Puedes buscarlo en la lista de estantes.
@@ -110,7 +110,7 @@ export function PublishedMapContent({ branchId, accessToken, onGestureActive, hi
           <Primary variant="light" onPress={() => setSheetShelfId(null)}>Cerrar ficha</Primary>
         </> : null}
         {data.links?.length ? <View style={{ gap: 8 }}>
-          <Text style={{ color: C.navy, fontWeight: '700' }}>Estantes colocados</Text>
+          <Text style={S.sectionTitle}>Estantes colocados</Text>
           {data.links.map(link => <Primary key={link.element_id} variant="light"
             onPress={() => { setTouched(true); setSelectedId(link.element_id); setSheetShelfId(null); }}>
             {link.shelf_name}</Primary>)}

@@ -9,7 +9,7 @@ import { canManage } from '../../utils/validation';
 import { deviceAdapter } from '../../services/deviceAdapter';
 import { useRoiOccupancy } from '../../utils/useRoiOccupancy.js';
 import { roiOccupancyPresentation } from '../../utils/roiOccupancy.js';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
 import { storeReturnRoute } from '../../utils/staffNavigation';
 import { ShelfAction, ShelfDetailRow, ShelfDetailSection, ShelfDisclosure, ShelfListCard, ShelfNotice, ShelvesHelp, ShelvesPage } from './ShelvesUI';
 import { useSafeInsets } from '../../components/safeArea';
@@ -283,7 +283,7 @@ function CameraQuickView({ branchId, deviceId, accessToken, go, cameraName }) {
         accessibilityLabel="Última foto registrada del estante"
         onError={() => setError('No pudimos mostrar esta foto. Intenta tomar una nueva.')}
       /> : <View style={S.quickEmpty}>
-        <ActivityIndicator color={C.navy} />
+        <ActivityIndicator color={T.primary} />
         <Text style={S.quickEmptyText}>Cargando foto…</Text>
       </View>}
     </View>
@@ -732,36 +732,36 @@ function ShelvesWorkspace({ go, params }) {
 }
 
 const S = StyleSheet.create({
-  card: { backgroundColor: C.field, borderRadius: 16, padding: 16, gap: 10, borderWidth: 1, borderColor: C.border },
+  card: { backgroundColor: T.surface, borderRadius: 24, padding: 20, gap: 12, borderWidth: 1, borderColor: T.border },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   pressed: { opacity: 0.7 },
-  cardTitle: { color: C.navy, fontSize: 17, fontWeight: '600' },
-  cardDetail: { color: C.muted, fontSize: 13, marginTop: 2 },
-  cardHint: { color: C.muted, fontSize: 12 },
-  chevron: { color: C.muted, fontSize: 22 },
+  cardTitle: { color: T.text, fontSize: 17, fontWeight: '600' },
+  cardDetail: { color: T.secondary, fontSize: 14, marginTop: 2 },
+  cardHint: { color: T.secondary, fontSize: 13 },
+  chevron: { color: T.secondary, fontSize: 22 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  badge: { backgroundColor: C.blue, color: C.navy, fontSize: 12, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: 'hidden' },
-  badgeMuted: { backgroundColor: C.border, color: C.muted },
+  badge: { backgroundColor: T.soft, color: T.primary, fontSize: 12, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, overflow: 'hidden' },
+  badgeMuted: { backgroundColor: T.background, color: T.secondary },
   body: { gap: 12, paddingTop: 4 },
-  rowTitle: { color: C.text, fontSize: 15, fontWeight: '500' },
-  rowDetail: { color: C.muted, fontSize: 13 },
-  rowChevron: { color: C.muted, fontSize: 20 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.border },
-  rowAction: { color: C.navy, fontSize: 13, fontWeight: '600' },
+  rowTitle: { color: T.text, fontSize: 16, fontWeight: '500' },
+  rowDetail: { color: T.secondary, fontSize: 14 },
+  rowChevron: { color: T.secondary, fontSize: 20 },
+  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: T.border },
+  rowAction: { color: T.primary, fontSize: 14, fontWeight: '600' },
   sheetBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: C.field, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, gap: 12 },
-  sheetTitle: { color: C.navy, fontSize: 18, fontWeight: '700' },
-  sheetSubtitle: { color: C.muted, fontSize: 13 },
+  sheet: { backgroundColor: T.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, gap: 16 },
+  sheetTitle: { color: T.text, fontSize: 22, fontWeight: '600' },
+  sheetSubtitle: { color: T.secondary, fontSize: 14 },
   sheetActions: { gap: 8 },
   quick: { gap: 12 },
-  quickHeading: { color: C.navy, fontSize: 17, fontWeight: '600' },
-  quickPreview: { backgroundColor: C.border, borderRadius: 16, overflow: 'hidden', aspectRatio: 4 / 3, justifyContent: 'center' },
+  quickHeading: { color: T.text, fontSize: 18, fontWeight: '600' },
+  quickPreview: { backgroundColor: T.soft, borderRadius: 24, overflow: 'hidden', aspectRatio: 4 / 3, justifyContent: 'center' },
   quickEmpty: { padding: 16, alignItems: 'center', gap: 8 },
-  quickEmptyText: { color: C.muted, fontSize: 14 },
-  quickNote: { color: C.muted, fontSize: 13 },
-  quickError: { color: C.danger, fontSize: 13 },
+  quickEmptyText: { color: T.secondary, fontSize: 14 },
+  quickNote: { color: T.secondary, fontSize: 14 },
+  quickError: { color: T.errorInk, fontSize: 14 },
   roiSummary: { gap: 6 },
-  roiRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.border },
-  roiName: { color: C.text, fontSize: 14, flex: 1 },
-  roiValue: { color: C.navy, fontSize: 18, fontWeight: '700' },
+  roiRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: T.border },
+  roiName: { color: T.text, fontSize: 14, flex: 1 },
+  roiValue: { color: T.text, fontSize: 18, fontWeight: '600' },
 });

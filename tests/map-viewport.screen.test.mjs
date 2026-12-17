@@ -23,7 +23,10 @@ function load(path, replacements) {
   const mod = new Module(filename);
   mod.filename = filename;
   mod.paths = Module._nodeModulePaths(dirname(filename));
-  mod.require = id => id in replacements ? replacements[id] : require(id);
+  mod.require = id => {
+    if (id === '../../theme/home') return { homeTokens: { primary: '#0A4174', text: '#001D39', surface: '#fff', border: '#D3E5F0' } };
+    return id in replacements ? replacements[id] : require(id);
+  };
   const { code } = transformSync(readFileSync(filename, 'utf8'), {
     filename, babelrc: false, configFile: false,
     plugins: [
@@ -304,7 +307,7 @@ test('SVG dibuja geometría y símbolos sin atributos nativos inválidos en el D
     }));
     assert.match(html, /rotate\(45 35 35\) translate\(20 20\)/);
     assert.match(html, /Objeto/);
-    assert.match(html, /#006b65/);
+    assert.match(html, /stroke="#0A4174"/);
     if (kind === 'ellipse') assert.match(html, /<ellipse/);
     if (kind === 'hexagon') assert.match(html, /<polygon/);
     if (kind.includes('door')) assert.match(html, /<path/);

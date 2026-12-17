@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors as C } from '../theme/colors';
-import { dialogStyles as D } from '../theme/dialog';
 import { styles } from '../theme/styles';
 import { temperaturePresentation } from '../utils/temperature';
-import { homeStyles as H } from '../theme/home';
+import { homeStyles as H, homeTokens as T } from '../theme/home';
+import { Primary } from './layout';
+import { useSafeInsets } from './safeArea';
 import ArrowUpRight from './ArrowUpRight';
 import NoReading from './NoReading';
 import { homeReading } from '../utils/homeReading';
@@ -15,6 +16,7 @@ const backgrounds = { cold: C.blue, comfortable: C.greenSoft, hot: '#FFC7C4', un
 export default function TemperatureIndicator({ telemetry, appearance }) {
   const home = appearance === 'home';
   const [expanded, setExpanded] = useState(false);
+  const insets = useSafeInsets();
   const { branches, branchId, selectBranch, data, loading, refresh } = telemetry;
   const reading = temperaturePresentation(telemetry);
   const current = home ? homeReading(telemetry, 'temperature_c') : null;
@@ -33,33 +35,27 @@ export default function TemperatureIndicator({ telemetry, appearance }) {
         : reading.tone === 'unavailable' && <Text style={s.status}>{reading.status}</Text>}
     </Pressable>
     <Modal transparent visible={expanded} animationType="fade" onRequestClose={() => setExpanded(false)}>
-      <View style={D.layer}><View accessibilityViewIsModal style={[D.card, { borderTopColor: backgroundColor }]}>
-        <ScrollView contentContainerStyle={s.details}>
-          <Text style={[D.title, s.light]}>Temperatura</Text>
-          {branch && <Text style={D.hint}>{branch.name}</Text>}
-          {hideValue ? <><NoReading color={C.dialogText} /><Text style={D.message}>{status}</Text></>
-            : <Text style={[D.title, { color: backgroundColor }]}>{reading.label} · {reading.status}</Text>}
-          <Text accessibilityLiveRegion="polite" style={D.message}>{hideValue ? 'Intenta actualizar la temperatura.' : reading.detail}</Text>
-          {!home && telemetry.error ? <Text style={D.hint}>Motivo: {telemetry.error}{telemetry.errorStatus ? ` (HTTP ${telemetry.errorStatus})` : ''}</Text> : null}
-          {data?.measured_at && <Text style={D.hint}>Última medición: {new Date(data.measured_at).toLocaleString('es-MX')}</Text>}
+      <View style={s.overlay}><View accessibilityViewIsModal style={s.sheet}>
+        <ScrollView contentContainerStyle={[s.details, { paddingBottom: 24 + insets.bottom }]}>
+          <Text accessibilityRole="header" style={s.title}>Temperatura</Text>
+          {branch && <Text style={s.copy}>{branch.name}</Text>}
+          {hideValue ? <><NoReading /><Text style={s.copy}>{status}</Text></>
+            : <Text style={s.value}>{reading.label} · {reading.status}</Text>}
+          <Text accessibilityLiveRegion="polite" style={s.copy}>{hideValue ? 'Intenta actualizar la temperatura.' : reading.detail}</Text>
+          {!home && telemetry.error ? <Text style={s.copy}>Motivo: {telemetry.error}{telemetry.errorStatus ? ` (HTTP ${telemetry.errorStatus})` : ''}</Text> : null}
+          {data?.measured_at && <Text style={s.copy}>Última medición: {new Date(data.measured_at).toLocaleString('es-MX')}</Text>}
           {!home && branches.length > 1 && <View style={s.branches}>
-            <Text style={D.message}>Consultar sucursal</Text>
+            <Text style={s.copy}>Consultar sucursal</Text>
             {branches.map((item) => <Pressable key={item.id} accessibilityRole="button"
               accessibilityState={{ selected: item.id === branchId }}
               onPress={() => { selectBranch(item.id); setExpanded(false); }}
               style={[s.branch, item.id === branchId && s.selected]}>
-              <Text style={s.light}>{item.name}</Text>
+              <Text style={s.copy}>{item.name}</Text>
             </Pressable>)}
           </View>}
-          <View style={s.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Actualizar temperatura" disabled={loading}
-              onPress={refresh} style={[D.button, s.button, loading && s.disabled]}>
-              <Text style={D.buttonText}>{loading ? 'Actualizando…' : 'Actualizar'}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setExpanded(false)} style={[D.button, s.button]}>
-              <Text style={D.buttonText}>Cerrar</Text>
-            </Pressable>
-          </View>
+          <Primary accessibilityLabel="Actualizar temperatura" onPress={refresh} loading={loading}
+            loadingLabel="Actualizando…">Actualizar</Primary>
+          <Primary variant="light" onPress={() => setExpanded(false)}>Cerrar</Primary>
         </ScrollView>
       </View></View>
     </Modal>
@@ -68,12 +64,13 @@ export default function TemperatureIndicator({ telemetry, appearance }) {
 
 const s = StyleSheet.create({
   status: { color: C.navy, fontSize: 10, lineHeight: 12, marginTop: 2 },
-  details: { gap: 8 },
-  light: { color: C.dialogText },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 29, 57, 0.38)' },
+  sheet: { maxHeight: '90%', backgroundColor: T.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  details: { gap: 16, padding: 20 },
+  title: { color: T.text, fontSize: 22, lineHeight: 28, fontWeight: '600' },
+  value: { color: T.text, fontSize: 28, lineHeight: 34, fontWeight: '600' },
+  copy: { color: T.secondary, fontSize: 14, lineHeight: 20 },
   branches: { gap: 8, marginTop: 8 },
-  branch: { minHeight: 44, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: C.dialogMuted, justifyContent: 'center' },
-  selected: { backgroundColor: C.navy },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
-  button: { minHeight: 44 },
-  disabled: { opacity: 0.5 },
+  branch: { minHeight: 48, padding: 16, borderRadius: 24, borderWidth: 1, borderColor: T.border, justifyContent: 'center' },
+  selected: { backgroundColor: T.selected },
 });

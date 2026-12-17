@@ -1,8 +1,8 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors as C } from '../theme/colors';
+import { homeTokens as T } from '../theme/home';
 import { batteryState } from '../utils/battery';
 
-const TONES = { ok: C.green, warning: '#B26A00', critical: C.danger, unavailable: C.mutedSoft };
+const TONES = { ok: T.primary, warning: T.warningInk, critical: T.errorInk, unavailable: T.secondary };
 
 // F-29: estado lleno / medio / vacío del nodo de aforo y su alerta <20 %.
 // `data` es la respuesta del backend; `onPress` opcional vuelve a consultar.
@@ -39,13 +39,13 @@ export default function BatteryState({ data, loading = false, error = '', onPres
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: C.white, borderRadius: 16, padding: 14, marginBottom: 12, gap: 6 },
+  card: { minHeight: 64, backgroundColor: T.surface, borderRadius: 24, padding: 20, gap: 8 },
   compact: { paddingVertical: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   shell: { width: 38, height: 18, borderWidth: 2, borderRadius: 5, padding: 2, justifyContent: 'center' },
   fill: { height: '100%', borderRadius: 2 },
   texts: { flex: 1 },
-  label: { color: C.muted, fontSize: 11, fontWeight: '500', marginBottom: 2 },
-  value: { fontSize: 14, fontWeight: '700' },
-  note: { color: C.muted, fontSize: 12, lineHeight: 16 },
+  label: { color: T.secondary, fontSize: 13, fontWeight: '500', marginBottom: 4 },
+  value: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  note: { color: T.secondary, fontSize: 14, lineHeight: 20 },
 });

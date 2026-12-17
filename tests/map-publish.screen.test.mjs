@@ -52,6 +52,7 @@ function harness(path, props, replacements, exportName = 'default') {
     '../layout': ui,
     '../safeArea': { useSafeInsets: () => ({ top: 24, bottom: 0 }) },
     '../../theme/colors': { colors: {} },
+    '../../theme/home': { homeTokens: {} },
     '../../services/deviceAdapter': { deviceAdapter: {
       listShelves: () => assert.fail('Consulta de lista no esperada'),
       readShelf: () => assert.fail('Consulta de contenido no esperada'),

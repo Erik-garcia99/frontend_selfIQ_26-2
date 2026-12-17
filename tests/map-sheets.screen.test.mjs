@@ -46,12 +46,14 @@ function harness(props, readSheets, guideMocks = {}) {
   mod.filename = filename; mod.paths = Module._nodeModulePaths(dirname(filename));
   const modules = {
     react: hooks,
-    'react-native': { View: wrap, Text: wrap, ActivityIndicator: wrap,
+    'react-native': { View: wrap, Text: wrap, ActivityIndicator: wrap, ScrollView: wrap,
       Modal: ({ children, visible }) => visible ? React.createElement('div', null, children) : null,
       Pressable,
       StyleSheet: { create: styles => styles } },
     '../layout': ui,
+    '../safeArea': { useSafeInsets: () => ({ bottom: 20 }) },
     '../../theme/colors': { colors: {} },
+    '../../theme/home': { homeTokens: {} },
     '../../services/mapService': { mapService: { readSheets } },
     '../../services/guideService': {
       createGuideRequest: guideMocks.create || (async () => ({ id: 'req', status: 'pending' })),

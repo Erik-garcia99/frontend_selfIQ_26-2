@@ -85,7 +85,7 @@ function load(name, all = false) {
     if (id === '../../context/AuthContext') return { useAuth: () => ({ user: { role }, accessToken: 'test' }) };
     if (id === '../../utils/validation') return { canManage: user => user.role === 'owner' };
     if (id === '../../utils/staffNavigation') return { storeReturnRoute };
-    if (id === '../../theme/colors') return { colors: { field: '#fff', border: '#ddd', navy: '#001D39', muted: '#587991', text: '#0A4174', blue: '#7BBDE8' } };
+    if (id === '../../theme/home') return { homeTokens: { surface: '#fff', border: '#ddd', primary: '#0A4174', text: '#001D39', secondary: '#49769F' } };
     return require(id);
   };
   const { code } = transformSync(readFileSync(filename, 'utf8'), {

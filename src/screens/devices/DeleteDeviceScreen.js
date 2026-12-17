@@ -51,11 +51,11 @@ export default function DeleteDeviceScreen({ go }) {
     <GuideAction variant="light" disabled={busy} onPress={() => go('guide')}>Conservar guía</GuideAction>
   </GuidePage>;
 
-  return <Shell go={go} title="Eliminar dispositivo" subtitle={label} back="registered-devices" busy={busy}>
+  return <Shell go={go} title="Eliminar equipo" subtitle={label} back="aforo-detail" busy={busy}>
     {device ? <FieldCard label="Dispositivo" value={label} /> : <Info>No hay un dispositivo seleccionado.</Info>}
     {device?.macAddress ? <FieldCard label="MAC" value={device.macAddress} /> : null}
     {device?.location ? <FieldCard label="Ubicación" value={device.location} /> : null}
-    <Info title="Esta acción no se puede deshacer">Se quitará el registro del dispositivo y su configuración de luces. Algunos registros históricos se conservan sin asociar al nodo.</Info>
+    <Info title="Esta acción no se puede deshacer">Se quitará este equipo de la tienda. Algunos registros históricos se conservan sin asociar al nodo.</Info>
     <Copy>Lo normal es que el nodo esté conectado: primero borra su identidad y confirma; después se elimina el registro. Conserva Wi-Fi y firmware para poder agregarlo otra vez.</Copy>
     <ErrorNotice message={error} />
     {force && !confirmForce && <Primary variant="light" disabled={busy} onPress={() => setConfirmForce(true)}>Retirar solo el registro (equipo ausente)</Primary>}
@@ -63,8 +63,8 @@ export default function DeleteDeviceScreen({ go }) {
       <Info title="El equipo conservará su identidad">Si este nodo sigue guardando la identidad anterior, no volverá a registrarse aunque lo busques. Para reutilizarlo tendrás que borrar esa identidad en el equipo o restablecerlo.</Info>
       <Primary variant="danger" loading={busy} disabled={busy} onPress={() => remove(true)}>Confirmar retiro sin borrar identidad</Primary>
     </>}
-    {!confirmForce && <Primary variant="danger" loading={busy} disabled={!device?.id} onPress={() => remove(false)}>Eliminar dispositivo</Primary>}
+    {!confirmForce && <Primary variant="danger" loading={busy} loadingLabel="Eliminando…" disabled={!device?.id} onPress={() => remove(false)}>Eliminar equipo</Primary>}
     {confirmForce && <Primary variant="light" disabled={busy} onPress={() => setConfirmForce(false)}>Cancelar retiro</Primary>}
-    <Primary variant="light" disabled={busy} onPress={() => go('registered-devices')}>Volver</Primary>
+    <Primary variant="light" disabled={busy} onPress={() => go('aforo-detail')}>Conservar equipo</Primary>
   </Shell>;
 }

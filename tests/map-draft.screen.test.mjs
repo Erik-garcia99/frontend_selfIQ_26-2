@@ -83,6 +83,7 @@ function harness(service) {
     if (id === '../../utils/validation') return { canEditMap: () => true };
     if (id === '../../context/AuthContext' || id === '../../context/DeviceContext') return {};
     if (id === '../../theme/colors') return { colors: {} };
+    if (id === '../../theme/home') return { homeTokens: {} };
     return require(id);
   };
   const { code } = transformSync(readFileSync(filename, 'utf8'), {

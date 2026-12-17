@@ -8,7 +8,7 @@ import { useDevices } from '../../context/DeviceContext';
 import { mapService } from '../../services/mapService';
 import { areaFields, mapDraftError, resizeDraft } from '../../utils/mapDraft';
 import { canEditMap } from '../../utils/validation';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
 import MapViewport from '../../components/maps/MapViewport';
 import MapAssociations from '../../components/maps/MapAssociations';
 import { associateMapShelf, linksForElements } from '../../utils/mapLinks';
@@ -287,7 +287,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
             onPress={() => travel('redo')}>Rehacer</Primary></View>
         </View>
         {mode === 'associate' ? <View style={{ gap: 8 }}>
-          <Text style={{ color: C.navy, fontWeight: '700', fontSize: 19 }}>Coloca tus estantes</Text>
+          <Text style={S.sectionTitle}>Coloca tus estantes</Text>
           <Primary variant="light" disabled={busy} onPress={() => changeMode('move')}>Volver a dibujar</Primary>
         </View> : <>
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -308,7 +308,7 @@ export function DraftWorkspace({ branchId, branchName, accessToken, go }) {
   return <Screen go={leave} active="panel" scrollEnabled={!mapGestureActive}>
     <Head title="Editar mapa" subtitle={branchName} back="Tienda" onBack={() => leave('panel')} />
     <View style={S.section}>
-      {!saved ? (error ? <Primary onPress={reload}>Reintentar</Primary> : <ActivityIndicator color={C.navy} />) : <>
+      {!saved ? (error ? <Primary onPress={reload}>Reintentar</Primary> : <ActivityIndicator color={T.primary} />) : <>
         {preview.document ? <MapViewport document={preview.document} onGestureActive={gestureActive}
           selectedElementId={selectedId} onSelectElement={selectElement} onMoveElement={moveElement}
           onResizeElement={resizeElement} onAddElement={canDraw ? addElement : undefined}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Info, Primary } from '../layout';
 import { deviceAdapter } from '../../services/deviceAdapter';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
 import { useSafeInsets } from '../safeArea';
 
 // Solo reconoce estantes existentes. No crea productos ni modifica hardware.
@@ -35,7 +35,7 @@ export default function MapAssociations({ branchId, accessToken, elements, links
     </> : <>
       <Text style={S.eyebrow}>FIGURA SELECCIONADA</Text>
       <Text style={S.title}>{selected.label || 'Figura sin nombre'}</Text>
-      {state.loading ? <ActivityIndicator color={C.navy} />
+      {state.loading ? <ActivityIndicator color={T.primary} />
         : state.error ? <Text style={S.warning}>{state.error}</Text>
         : <Text accessibilityLiveRegion="polite" style={shelf ? S.assigned : S.copy}>
           {shelf ? `✓ ${shelf.name}` : link ? 'El estante elegido ya no está disponible' : 'Todavía sin estante'}
@@ -103,10 +103,10 @@ export function ShelfPicker({ branchId, accessToken, elements, links, selectedId
             onPress={onClose} style={S.iconButton}><Text style={S.close}>×</Text></Pressable>
         </View>
         <TextInput accessibilityLabel="Buscar estante" placeholder="Buscar por nombre o ubicación"
-          placeholderTextColor={C.muted} value={query} onChangeText={setQuery}
+          placeholderTextColor={T.secondary} value={query} onChangeText={setQuery}
           autoCorrect={false} autoCapitalize="none" editable={!disabled} style={S.search} />
         <ScrollView style={S.list} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
-          {state.loading ? <ActivityIndicator color={C.navy} /> : state.error ? <Info>{state.error}</Info>
+          {state.loading ? <ActivityIndicator color={T.primary} /> : state.error ? <Info>{state.error}</Info>
             : !state.shelves.length ? <Info>No hay estantes disponibles. Crea uno en Estantes para colocarlo aquí.</Info>
             : !filtered.length ? <Text style={S.copy}>No encontramos ese estante. Prueba otro nombre.</Text>
             : filtered.map(shelf => {
@@ -129,7 +129,7 @@ export function ShelfPicker({ branchId, accessToken, elements, links, selectedId
                   </Pressable>
                 </View>
                 {detailRequest?.id === shelf.id ? <View style={S.detail}>
-                  {detail.loading ? <ActivityIndicator color={C.navy} /> : detail.error
+                  {detail.loading ? <ActivityIndicator color={T.primary} /> : detail.error
                     ? <><Text style={S.warning}>{detail.error}</Text><Primary variant="light" onPress={() => showDetail(shelf.id)}>Reintentar contenido</Primary></>
                     : <>
                       <Text style={S.copy}>Productos: {detail.data?.products?.map(product => `${product.name}${product.active === false ? ' (inactivo)' : ''}`).join(', ') || 'Ninguno'}</Text>
@@ -162,25 +162,25 @@ export function ShelfPicker({ branchId, accessToken, elements, links, selectedId
 }
 
 const S = StyleSheet.create({
-  summary: { gap: 10, backgroundColor: C.field, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: C.border },
-  title: { color: C.navy, fontWeight: '700', fontSize: 19 },
-  eyebrow: { color: C.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.6 },
-  copy: { color: C.muted, fontSize: 14, lineHeight: 20 },
-  assigned: { color: '#006b65', fontSize: 15, fontWeight: '700' },
-  warning: { color: C.danger, fontSize: 14, lineHeight: 20 },
-  overlay: { flex: 1, backgroundColor: C.overlay, justifyContent: 'flex-end' },
-  sheet: { backgroundColor: C.field, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 28, gap: 14, maxHeight: '90%' },
+  summary: { gap: 12, backgroundColor: T.surface, padding: 20, borderRadius: 24 },
+  title: { color: T.text, fontWeight: '600', fontSize: 22, lineHeight: 28 },
+  eyebrow: { color: T.secondary, fontSize: 12, fontWeight: '600', letterSpacing: 0.6 },
+  copy: { color: T.secondary, fontSize: 14, lineHeight: 20 },
+  assigned: { color: T.primary, fontSize: 15, fontWeight: '600' },
+  warning: { color: T.errorInk, fontSize: 14, lineHeight: 20 },
+  overlay: { flex: 1, backgroundColor: 'rgba(0, 29, 57, 0.38)', justifyContent: 'flex-end' },
+  sheet: { backgroundColor: T.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: 28, gap: 16, maxHeight: '90%' },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  close: { color: C.navy, fontSize: 30 },
-  detailIcon: { color: C.link, fontSize: 24 },
-  search: { minHeight: 48, borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 12, fontSize: 16, color: C.navy },
+  iconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  close: { color: T.primary, fontSize: 30 },
+  detailIcon: { color: T.primary, fontSize: 24 },
+  search: { minHeight: 52, borderWidth: 1, borderColor: T.border, borderRadius: 26, paddingHorizontal: 16, fontSize: 16, color: T.text },
   list: { flexShrink: 1, maxHeight: 360 },
-  row: { borderWidth: 1, borderColor: C.border, borderRadius: 12, overflow: 'hidden' },
-  currentRow: { borderColor: '#006b65', backgroundColor: '#eef8f5' },
+  row: { borderWidth: 1, borderColor: T.border, borderRadius: 20, overflow: 'hidden' },
+  currentRow: { borderColor: T.primary, backgroundColor: T.soft },
   shelfButton: { flex: 1, minHeight: 64, padding: 12, gap: 3 },
-  shelfName: { color: C.navy, fontSize: 16, fontWeight: '700' },
-  detail: { padding: 12, gap: 8, borderTopWidth: 1, borderColor: C.border },
-  textButton: { flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
-  link: { color: C.link, fontSize: 14, fontWeight: '700' },
+  shelfName: { color: T.text, fontSize: 16, fontWeight: '600' },
+  detail: { padding: 16, gap: 8, borderTopWidth: 1, borderColor: T.border },
+  textButton: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+  link: { color: T.primary, fontSize: 14, fontWeight: '600' },
 });

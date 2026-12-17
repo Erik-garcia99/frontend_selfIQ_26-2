@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MAP_PALETTE } from '../../utils/mapEditor';
-import { colors as C } from '../../theme/colors';
 import { accountTokens as T } from '../../theme/account';
 
 export default function MapPalette({ disabled, onAdd, onDrop, onGestureActive }) {
@@ -70,13 +69,13 @@ export default function MapPalette({ disabled, onAdd, onDrop, onGestureActive })
 
 const styles = StyleSheet.create({
   palette: { gap: 8 },
-  title: { color: C.navy, fontSize: 17, fontWeight: '700' },
+  title: { color: T.text, fontSize: 18, fontWeight: '600' },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   button: { minHeight: 48, minWidth: 48, padding: 12, justifyContent: 'center',
-    borderWidth: 1, borderColor: T.border, borderRadius: 12, backgroundColor: T.surface },
+    borderWidth: 1, borderColor: T.border, borderRadius: 24, backgroundColor: T.surface },
   selected: { borderColor: T.primary, backgroundColor: T.selected },
   drag: { borderStyle: 'dashed' },
   disabled: { opacity: 0.4 },
-  text: { color: C.navy, fontWeight: '600' },
-  copy: { color: C.muted, fontSize: 14, lineHeight: 21 },
+  text: { color: T.primary, fontSize: 14, fontWeight: '600' },
+  copy: { color: T.secondary, fontSize: 14, lineHeight: 21 },
 });

@@ -1,19 +1,28 @@
-import { Text, View } from 'react-native';
-import { AuthScreen, Head, Primary } from '../../components/layout';
-import { layoutStyles as L } from '../../theme/layout';
+import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { authStyles as S } from '../../theme/auth';
+import { loginLogo } from '../../theme/assets';
+import { useSafeInsets } from '../../components/safeArea';
 
 // Funcionamiento original conservado: no hay envío de correo porque el backend
-// no tiene endpoint de recuperación. Solo cambió la presentación (frame 02).
+// no tiene endpoint de recuperación.
 export default function RecoveryScreen({ go }) {
-  return <AuthScreen>
-    <View>
-      <View style={L.authHead}>
-        <Head title="Recupera tu acceso" subtitle="Contacta al administrador de tu sucursal para recuperar el acceso." />
+  const insets = useSafeInsets();
+  return <View style={S.page}>
+    <ScrollView style={S.scroll} contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
+      <View style={S.header}>
+        <Image source={loginLogo} style={S.logo} resizeMode="contain" accessibilityLabel="SelfIQ" />
       </View>
-      <View style={L.authCard}>
-        <Text style={[L.cardText, { fontSize: 14, lineHeight: 21, marginBottom: 22 }]}>El envío de enlaces de recuperación todavía no está disponible. Tu administrador puede restablecer tu contraseña desde el panel de administración.</Text>
-        <Primary tall onPress={() => go('login')}>Volver a iniciar sesión</Primary>
+      <View style={S.intro}>
+        <Text accessibilityRole="header" style={S.title}>Recupera tu acceso</Text>
+        <Text style={S.subtitle}>Contacta al administrador de tu sucursal para recuperar el acceso.</Text>
       </View>
-    </View>
-  </AuthScreen>;
+      <View style={S.card}>
+        <Text style={S.subtitle}>El envío de enlaces de recuperación todavía no está disponible. Tu administrador puede restablecer tu contraseña desde el panel de administración.</Text>
+        <Pressable accessibilityRole="button" onPress={() => go('login')}
+          style={({ pressed }) => [S.primary, pressed && S.pressed]}>
+          <Text style={S.primaryText}>Volver a iniciar sesión</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  </View>;
 }

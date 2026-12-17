@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { colors as C } from '../theme/colors';
 import { layoutStyles as L } from '../theme/layout';
@@ -5,11 +6,13 @@ import { clientNavIcons } from '../theme/assets';
 import { useSafeInsets } from './safeArea';
 import { useAlertBadge } from '../utils/useAlertBadge';
 import { badgeLabel } from '../utils/alertBadgeModel';
-import { homeStyles as H } from '../theme/home';
+import { homeStyles as H, homeTokens as T } from '../theme/home';
 import { styles as legacyNavStyles } from '../theme/styles';
 import { STAFF_TABS, staffBackLabel } from '../utils/staffNavigation';
 import StaffTabIcon from './StaffTabIcon';
 import HeartIcon from './HeartIcon';
+import ArrowUpRight from './ArrowUpRight';
+import { controlStyles as U } from '../theme/controls';
 
 // Primitivas del rediseño. Todo lo que sigue está medido sobre los frames de
 // Figma: contenedor 374, filas de 58, campos de 52/73, radios 16/20/24.
@@ -91,28 +94,34 @@ export function Identity({ name, detail, status = 'Sesión activa' }) {
   </View>;
 }
 
-export function NavRow({ label, detail, onPress, danger = false }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [L.row, pressed && L.rowPressed]}>
-    <View style={{ flex: 1 }}><Text style={danger ? L.rowDanger : L.rowLabel}>{label}</Text>
-      {detail ? <Text style={L.rowDetail}>{detail}</Text> : null}</View>
-    {danger ? null : <Text style={L.rowChevron}>›</Text>}
+export function NavRow({ label, detail, onPress, danger = false, disabled = false }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+    disabled={disabled} onPress={onPress} style={({ pressed }) => [U.row, disabled && U.disabled, pressed && U.pressed]}>
+    <View style={U.rowBody}><Text style={[U.rowLabel, danger && U.errorText]}>{label}</Text>
+      {detail ? <Text style={U.copy}>{detail}</Text> : null}</View>
+    {danger ? null : <ArrowUpRight />}
   </Pressable>;
 }
 
-export function SectionLabel({ children }) { return <Text style={L.section}>{children}</Text>; }
+export function SectionLabel({ children }) { return <Text accessibilityRole="header" style={U.section}>{children}</Text>; }
 
 export function TextField({ label, style, ...rest }) {
-  return <View style={{ marginBottom: 18 }}>{label ? <Text style={L.fieldLabel}>{label}</Text> : null}
-    <TextInput accessibilityLabel={label} placeholderTextColor={C.mutedSoft} style={[L.input, style]} {...rest} /></View>;
+  const [focused, setFocused] = useState(false);
+  return <View style={U.field}>{label ? <Text style={U.label}>{label}</Text> : null}
+    <TextInput accessibilityLabel={label} placeholderTextColor={T.secondary} {...rest}
+      onFocus={event => { setFocused(true); rest.onFocus?.(event); }}
+      onBlur={event => { setFocused(false); rest.onBlur?.(event); }}
+      style={[U.input, focused && U.inputFocused, rest.editable === false && U.disabled, style]} /></View>;
 }
 
-// Campo con forma de tarjeta (374×73): etiqueta pequeña arriba y el valor abajo.
+// Conserva el contrato de los formularios existentes con los controles actuales.
 export function FieldCard({ label, value, onChangeText, placeholder, editable = true, secure = false, keyboardType = 'default', autoCapitalize = 'sentences' }) {
-  const common = { value, onChangeText, placeholder, placeholderTextColor: C.mutedSoft, editable, secureTextEntry: secure, keyboardType, autoCapitalize };
-  return <View style={L.fieldCard}>
-    <Text style={L.fieldCardLabel}>{label}</Text>
-    {onChangeText ? <TextInput accessibilityLabel={label} style={L.fieldCardValue} {...common} />
-      : <Text accessibilityLabel={label} selectable style={L.fieldCardValue}>{value || placeholder || '—'}</Text>}
+  if (onChangeText) return <TextField label={label} value={value} onChangeText={onChangeText}
+    placeholder={placeholder} editable={editable} secureTextEntry={secure} keyboardType={keyboardType}
+    autoCapitalize={autoCapitalize} />;
+  return <View style={U.fieldCard}>
+    <Text style={U.label}>{label}</Text>
+    <Text accessibilityLabel={label} selectable style={U.readOnly}>{value ?? placeholder ?? '—'}</Text>
   </View>;
 }
 
@@ -121,21 +130,24 @@ export function ToggleRow({ label, value, onValueChange, disabled = false }) {
     <Switch accessibilityLabel={label} value={value} onValueChange={onValueChange} disabled={disabled} trackColor={{ false: C.border, true: C.navy }} thumbColor={C.field} ios_backgroundColor={C.border} /></View>;
 }
 
-export function Primary({ children, onPress, loading = false, disabled = false, variant = 'dark', tall = false, loadingLabel = 'Procesando…' }) {
+export function Primary({ children, onPress, loading = false, disabled = false, variant = 'dark', tall = false, loadingLabel = 'Procesando…', accessibilityLabel }) {
   const off = disabled || loading;
-  const skin = variant === 'light' ? L.secondary : variant === 'danger' ? L.dangerButton : L.primary;
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: off, busy: loading }} disabled={off} onPress={onPress}
-    style={({ pressed }) => [skin, tall && L.primaryTall, off && { opacity: .55 }, pressed && { opacity: .8 }]}>
-    <Text style={variant === 'light' ? L.secondaryText : L.primaryText}>{loading ? loadingLabel : children}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel}
+    accessibilityState={{ disabled: off, busy: loading }} disabled={off} onPress={onPress}
+    style={({ pressed }) => [U.action, variant === 'light' && U.actionSecondary,
+      variant === 'danger' && U.actionDanger, tall && U.actionTall, off && U.disabled, pressed && U.pressed]}>
+    <Text style={[U.actionText, variant === 'light' && U.actionSecondaryText, variant === 'danger' && U.errorText]}>
+      {loading ? loadingLabel : children}</Text></Pressable>;
 }
 
-export function Info({ title, text, children }) {
+export function Info({ title, text, children, tone }) {
   const content = children ?? text;
   const nodes = Array.isArray(content) ? content : [content];
-  return <View style={L.cardSoft}>{title ? <Text style={L.cardTitle}>{title}</Text> : null}
+  return <View style={[U.notice, tone === 'error' && U.noticeError]} accessibilityLiveRegion="polite">
+    {title ? <Text style={[U.noticeTitle, tone === 'error' && U.errorText]}>{title}</Text> : null}
     {nodes.map((node, index) => {
       if (typeof node === 'number' || (typeof node === 'string' && node.trim())) {
-        return <Text key={`info-text-${index}`} style={L.cardText}>{node}</Text>;
+        return <Text key={`info-text-${index}`} style={[U.copy, tone === 'error' && U.errorText]}>{node}</Text>;
       }
       return typeof node === 'string' ? null : node;
     })}</View>;

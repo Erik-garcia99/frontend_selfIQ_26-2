@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Info, Primary } from '../layout';
 import { mapService } from '../../services/mapService';
 import { confirmGuideRequest, createGuideRequest, cancelGuideRequest, getGuideRequest,
   guideMessage, GUIDE_TERMINAL } from '../../services/guideService';
-import { colors as C } from '../../theme/colors';
+import { homeTokens as T } from '../../theme/home';
+import { useSafeInsets } from '../safeArea';
 
 // E5: lectura agregada del estante seleccionado. E6: guía LED desde la ficha,
 // reutilizando el contrato y los estados existentes. Aquí no se piden GPIO,
@@ -18,6 +19,7 @@ function guideError(failure) {
 }
 
 export default function MapSheet({ branchId, accessToken, shelfId }) {
+  const insets = useSafeInsets();
   const [state, setState] = useState({ loading: true, sheet: null, error: '' });
   const [attempt, setAttempt] = useState(0);
   const [guide, setGuide] = useState(null);
@@ -90,7 +92,7 @@ export default function MapSheet({ branchId, accessToken, shelfId }) {
   const sheet = state.sheet;
   return <View style={S.wrap}>
     <Text style={S.title}>Productos del estante</Text>
-    {state.loading ? <ActivityIndicator color={C.navy} />
+    {state.loading ? <ActivityIndicator color={T.primary} />
       : state.error ? <Info>{state.error}</Info>
       : !sheet ? <Info>La ubicación ya no está disponible.</Info>
       : <>
@@ -117,11 +119,12 @@ export default function MapSheet({ branchId, accessToken, shelfId }) {
 
     <Modal visible={!!guide} transparent animationType="slide" onRequestClose={closeGuide}>
       <View style={S.overlay}>
-        <View style={S.modal}>
+        <View style={S.modal} accessibilityViewIsModal>
+          <ScrollView contentContainerStyle={[S.modalContent, { paddingBottom: 24 + insets.bottom }]}>
           <Text style={S.title}>Guía LED</Text>
           <Text style={S.shelf}>{guide?.product?.name || 'Producto'}</Text>
           {guide?.error ? <Info>{guide.error}</Info>
-            : guide?.loading ? <ActivityIndicator color={C.navy} />
+            : guide?.loading ? <ActivityIndicator color={T.primary} />
             : <>
               <Text accessibilityLiveRegion="polite" style={S.status}>{guideMessage(guide?.state)}</Text>
               {guide?.state?.shelf_name ? <Text style={S.copy}>Dirígete a: {guide.state.shelf_name}</Text> : null}
@@ -130,6 +133,7 @@ export default function MapSheet({ branchId, accessToken, shelfId }) {
               <Primary variant="light" onPress={() => finishGuide(cancelGuideRequest)}>Cancelar guía</Primary>
             </>}
           <Primary variant="light" onPress={closeGuide}>Cerrar</Primary>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -137,15 +141,16 @@ export default function MapSheet({ branchId, accessToken, shelfId }) {
 }
 
 const S = StyleSheet.create({
-  wrap: { gap: 8, marginTop: 8 },
-  title: { color: C.navy, fontWeight: '700', fontSize: 16 },
-  shelf: { color: C.navy, fontWeight: '600', fontSize: 15 },
-  copy: { color: C.muted },
-  row: { gap: 2, paddingVertical: 6 },
-  name: { color: C.navy, fontWeight: '600' },
-  status: { color: C.muted },
-  linkButton: { paddingVertical: 4 },
-  link: { color: C.navy, fontWeight: '600' },
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
-  modal: { gap: 8, padding: 16, backgroundColor: C.field, borderRadius: 16 },
+  wrap: { gap: 16, marginTop: 8 },
+  title: { color: T.text, fontWeight: '600', fontSize: 18, lineHeight: 24 },
+  shelf: { color: T.text, fontWeight: '600', fontSize: 16 },
+  copy: { color: T.secondary, fontSize: 14, lineHeight: 20 },
+  row: { gap: 8, padding: 16, borderRadius: 20, backgroundColor: T.background },
+  name: { color: T.text, fontSize: 16, fontWeight: '600' },
+  status: { color: T.secondary, fontSize: 14, lineHeight: 20 },
+  linkButton: { minHeight: 48, justifyContent: 'center' },
+  link: { color: T.primary, fontSize: 15, fontWeight: '600' },
+  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 29, 57, 0.38)' },
+  modal: { maxHeight: '90%', backgroundColor: T.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  modalContent: { gap: 16, padding: 20 },
 });

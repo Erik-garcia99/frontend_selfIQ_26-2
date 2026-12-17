@@ -1,18 +1,42 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
-import { Screen, Head, Info, Primary } from '../../components/layout';
-import { colors } from '../../theme/colors';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { BottomNav, Info, Primary } from '../../components/layout';
+import { homeTokens as T } from '../../theme/home';
+import { shelvesStyles as S } from '../../theme/shelves';
+import { controlStyles as U } from '../../theme/controls';
+import { AccountIcon } from '../../components/account';
+import { useSafeInsets } from '../../components/safeArea';
 import { useDevices } from '../../context/DeviceContext';
 export { FieldCard, Primary, Info, NavRow, SectionLabel } from '../../components/layout';
 export { useDevices } from '../../context/DeviceContext';
 export { deviceLabel, statusLabel, LIGHT_LIMIT } from '../../services/deviceService';
 export function Shell({ go, title, subtitle, back = 'devices', busy = false, children }) {
-  return <Screen go={busy ? undefined : go} active="panel"><Head title={title} subtitle={subtitle} back={busy ? undefined : 'Volver'} onBack={() => go(back)} />
-    <View style={{ gap: 16, paddingTop: 20 }}>{children}</View></Screen>;
+  const insets = useSafeInsets();
+  const backLabel = ({ devices: 'Equipos', 'registered-devices': 'Equipos',
+    'aforo-detail': 'Equipo', 'camera-detail': 'Cámara', guide: 'Guía LED' })[back] || 'Volver';
+  return <View style={S.page}>
+    <KeyboardAvoidingView style={S.scroll} behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={insets.top}>
+      <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
+        <View style={S.header}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Volver a ${backLabel}`}
+            accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => go(back)}
+            style={({ pressed }) => [S.back, busy && S.disabled, pressed && S.pressed]}>
+            <AccountIcon name="back" /><Text style={S.backText}>{backLabel}</Text>
+          </Pressable>
+          <Text accessibilityRole="header" style={S.title}>{title}</Text>
+          {subtitle ? <Text style={S.detail}>{subtitle}</Text> : null}
+        </View>
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+    <BottomNav go={go} active="panel" appearance="soft" disabled={busy} />
+  </View>;
 }
-export function Copy({ children }) { return <Text style={{ color: colors.text, fontSize: 15, lineHeight: 23 }}>{children}</Text>; }
-export function ErrorNotice({ message }) { return message ? <View accessibilityLiveRegion="polite"><Info title="No pudimos completar la acción">{message}</Info></View> : null; }
-export function Wait({ children }) { return <Info><ActivityIndicator color={colors.navy} /><Copy>{children || 'Cargando…'}</Copy></Info>; }
+export function Copy({ children }) { return <Text style={U.copy}>{children}</Text>; }
+export function ErrorNotice({ message }) { return message ? <Info tone="error" title="No pudimos completar la acción">{message}</Info> : null; }
+export function Wait({ children }) { return <Info><ActivityIndicator color={T.primary} /><Copy>{children || 'Cargando…'}</Copy></Info>; }
 export function useData(operation, payload = {}) {
   const { request } = useDevices(); const [version, setVersion] = useState(0);
   const [state, setState] = useState({ loading: true, data: null, error: '' });
