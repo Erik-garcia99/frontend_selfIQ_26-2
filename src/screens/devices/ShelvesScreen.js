@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   Copy, ErrorNotice, FieldCard, Info, LoadState, Primary, SectionLabel, useData, useDevices,
 } from './DeviceUI';
@@ -17,6 +17,7 @@ import { shelvesStyles as L } from '../../theme/shelves';
 import CameraReadingNotice from '../../components/CameraReadingNotice';
 import { useCameraConnection } from '../../utils/useCameraConnection';
 import EquipmentMovePanel from './EquipmentMovePanel';
+import CameraSnapshot from '../../components/CameraSnapshot';
 
 // Hub de repisa (ME-7 + ME-8, Parte A). Una sola tarjeta expandible reúne
 // productos previstos, luces guía y cámara. No hay pantalla de detalle ni
@@ -277,11 +278,10 @@ function CameraQuickView({ branchId, deviceId, accessToken, go, cameraName }) {
   return <View style={S.quick}>
     <Text style={S.quickHeading}>{cameraName || 'Cámara'}</Text>
     <View style={S.quickPreview}>
-      {snapshot ? <Image
-        key={snapshot.fingerprint || 'quick'}
-        source={{ uri: snapshot.uri }}
+      {snapshot ? <CameraSnapshot
+        snapshot={snapshot} branchId={branchId} shelfId={shelfId} accessToken={accessToken}
         accessibilityLabel="Última foto registrada del estante"
-        style={S.quickImage}
+        onError={() => setError('No pudimos mostrar esta foto. Intenta tomar una nueva.')}
       /> : <View style={S.quickEmpty}>
         <ActivityIndicator color={C.navy} />
         <Text style={S.quickEmptyText}>Cargando foto…</Text>
@@ -321,7 +321,7 @@ export function CameraList({ branchId, accessToken, go, shelfId }) {
         ? <Copy>No hay cámaras asociadas a este estante ni disponibles en la tienda.</Copy> : null}
     </LoadState></LoadState>
     <Sheet visible={!!selected} title={selected?.name || 'Cámara'} onClose={() => setSelected(null)}>
-      {selected ? <CameraQuickView branchId={branchId} deviceId={selected.id} accessToken={accessToken}
+      {selected ? <CameraQuickView key={`${branchId}:${selected.id}:${accessToken}`} branchId={branchId} deviceId={selected.id} accessToken={accessToken}
         go={go} cameraName={selected.name} /> : null}
     </Sheet>
   </>;
@@ -756,7 +756,6 @@ const S = StyleSheet.create({
   quick: { gap: 12 },
   quickHeading: { color: C.navy, fontSize: 17, fontWeight: '600' },
   quickPreview: { backgroundColor: C.border, borderRadius: 16, overflow: 'hidden', aspectRatio: 4 / 3, justifyContent: 'center' },
-  quickImage: { width: '100%', height: '100%', resizeMode: 'contain' },
   quickEmpty: { padding: 16, alignItems: 'center', gap: 8 },
   quickEmptyText: { color: C.muted, fontSize: 14 },
   quickNote: { color: C.muted, fontSize: 13 },

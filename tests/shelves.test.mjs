@@ -77,6 +77,7 @@ function load(name, all = false) {
     if (id === '../../utils/useRoiOccupancy.js') return { useRoiOccupancy: () => ({ label: '', now: 0 }) };
     if (id === '../../utils/roiOccupancy.js') return { roiOccupancyPresentation: () => ({ label: '' }) };
     if (id === '../../components/CameraReadingNotice') return { __esModule: true, default: () => null };
+    if (id === '../../components/CameraSnapshot') return { __esModule: true, default: () => null };
     if (id === '../../utils/useCameraConnection') return { useCameraConnection: () => ({ online: null }) };
     if (id === 'react') return hooks ? { ...React, ...hooks } : React;
     if (id === 'react-native') return rn;

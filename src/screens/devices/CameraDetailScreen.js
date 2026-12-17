@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useDevices, statusLabel } from './DeviceUI';
 import { useAuth } from '../../context/AuthContext';
 import { deviceAdapter } from '../../services/deviceAdapter';
@@ -12,6 +12,7 @@ import { DevicesAction, DevicesNotice, DevicesSection } from './DevicesUI';
 import CloudOffIcon from '../../components/CloudOffIcon';
 import RoiOccupancyPanel from './RoiOccupancyPanel';
 import { useCameraConnection } from '../../utils/useCameraConnection';
+import CameraSnapshot from '../../components/CameraSnapshot';
 
 function photoDate(value) {
   const date = new Date(value);
@@ -129,11 +130,9 @@ function CameraDetail({ go, d, accessToken }) {
       </View>
 
       <View style={styles.preview}>
-        {snapshot ? <Image
-          key={snapshot.fingerprint || 'snapshot'}
-          source={{ uri: snapshot.uri }}
+        {snapshot ? <CameraSnapshot
+          snapshot={snapshot} branchId={branchId} shelfId={shelf?.id} accessToken={accessToken}
           accessibilityLabel="Última foto del estante"
-          style={styles.image}
           onError={() => setSnapshotError(cameraMessage('display'))}
         /> : <View style={styles.empty}>
           {initialLoading ? <ActivityIndicator color={T.primary} /> : null}

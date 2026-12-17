@@ -49,6 +49,10 @@ function load(relative) {
     if (id.startsWith('../../theme/')) return load(`theme/${id.split('/').at(-1)}`);
     if (id === './home' || id === '../theme/home') return load('theme/home');
     if (id === '../../components/CameraReadingNotice') return load('components/CameraReadingNotice');
+    if (id === '../../components/CameraSnapshot') return {
+      __esModule: true,
+      default: ({ snapshot, ...props }) => React.createElement(rn.Image, { ...props, source: { uri: snapshot.uri } }),
+    };
     if (id.startsWith('./')) return load(`screens/devices/${id.slice(2)}`);
     return require(id);
   };
