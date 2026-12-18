@@ -6,6 +6,7 @@ import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createAforoPoller } from '../src/utils/aforoPolling.js';
 
 const require = createRequire(import.meta.url);
 const expoRequire = createRequire(require.resolve('expo/package.json'));
@@ -26,6 +27,8 @@ const reading = (extra = {}) => ({
 function harness(options = {}) {
   const slots = [], effects = [], queued = [], modules = new Map();
   const branchCalls = [], aforoCalls = [], routes = [];
+  const timers = new Map(), listeners = new Set();
+  let timerId = 0;
   let cursor = 0;
   const hooks = {
     useState(initial) {
@@ -54,6 +57,13 @@ function harness(options = {}) {
   };
   const wrap = ({ children }) => React.createElement('div', null, children);
   const reactNative = {
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_event, callback) => {
+        listeners.add(callback);
+        return { remove: () => listeners.delete(callback) };
+      },
+    },
     Keyboard: { dismiss: () => {} },
     StyleSheet: { create: value => value, hairlineWidth: 1 },
     View: wrap,
@@ -88,6 +98,13 @@ function harness(options = {}) {
     mod.require = id => {
       if (id === 'react') return { ...React, ...hooks };
       if (id === 'react-native') return reactNative;
+      if (id.endsWith('/utils/aforoPolling')) return {
+        createAforoPoller: options => createAforoPoller({
+          ...options,
+          setTimer: (callback, ms) => { timers.set(++timerId, { callback, ms }); return timerId; },
+          clearTimer: id => timers.delete(id),
+        }),
+      };
       if (id.endsWith('/context/CustomerInboxContext')) return { useCustomerInbox: () => ({
         unreadCount: null, loading: false, error: false, ...options.inbox,
       }) };
@@ -138,7 +155,12 @@ function harness(options = {}) {
     return node;
   }
   return {
-    branchCalls, aforoCalls, routes, render, find, action,
+    branchCalls, aforoCalls, routes, render, find, action, timers,
+    background(state) {
+      reactNative.AppState.currentState = state;
+      listeners.forEach(listener => listener(state));
+    },
+    unmount() { effects.forEach(effect => effect?.cleanup?.()); },
     html: () => renderToStaticMarkup(render()),
     async loaded() { render(); await flush(); render(); await flush(); return render(); },
   };
@@ -233,4 +255,41 @@ test('B3 error o consulta pendiente no se presenta como cero avisos', async () =
     const h = harness({ inbox }); await h.loaded();
     assert.doesNotMatch(h.html(), /No tienes avisos sin leer|0 sin leer/);
   }
+});
+
+test('aforo del cliente se refresca cada 30 s, pausa en segundo plano y limpia al salir', async () => {
+  const h = harness({ aforo: () => reading({ occupancy: h.aforoCalls.length }) });
+  await h.loaded();
+  assert.equal(h.aforoCalls.length, 1);
+  const timer = [...h.timers.values()][0];
+  assert.equal(timer.ms, 30000);
+  h.timers.clear();
+  timer.callback(); await flush();
+  assert.equal(h.aforoCalls.length, 2);
+  assert.match(h.html(), />2</);
+  h.background('background');
+  assert.equal(h.timers.size, 0);
+  h.background('active'); await flush();
+  assert.equal(h.aforoCalls.length, 3);
+  h.unmount();
+  assert.equal(h.timers.size, 0);
+});
+
+test('respuesta tardía de otra tienda o tras desmontaje no sustituye el aforo', async () => {
+  let resolveOld;
+  const h = harness({
+    branches: { items: [branch('b-1', 'Tienda Centro'), branch('b-2', 'Tienda Sur')] },
+    aforo: (_token, id) => id === 'b-1'
+      ? new Promise(resolve => { resolveOld = resolve; })
+      : reading({ occupancy: 2 }),
+  });
+  await h.loaded();
+  await h.action('Cambiar de tienda').props.onPress();
+  h.render(); await flush();
+  await h.action('Tienda Sur').props.onPress();
+  h.render(); await flush();
+  resolveOld(reading({ occupancy: 99 })); await flush();
+  assert.match(h.html(), />2</);
+  assert.doesNotMatch(h.html(), />99</);
+  h.unmount();
 });

@@ -30,7 +30,7 @@ function Reading({ label, value, unit }) {
 
 export default function AforoDetailScreen({ go }) {
   const d = useDevices();
-  const state = useData('getDevice', { deviceId: d.device?.id });
+  const state = useData('getDevice', { deviceId: d.device?.id }, { poll: true });
   return <AforoDetail key={`${d.branchId}:${d.device?.id}:${state.data?.id || 'loading'}`} d={d} state={state} go={go} />;
 }
 
@@ -42,7 +42,9 @@ function AforoDetail({ d, state, go }) {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
-  const device = confirmed || state.data;
+  const device = confirmed
+    ? { ...state.data, name: confirmed.name, location: confirmed.location }
+    : state.data;
   const { accessToken } = useAuth();
   const battery = useBattery({ accessToken, branchId: d.branchId, deviceId: device?.id });
   const insets = useSafeInsets();

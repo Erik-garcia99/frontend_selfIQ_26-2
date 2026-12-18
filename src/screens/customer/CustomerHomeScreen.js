@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { ClientBottomNav } from '../../components/layout';
 import { useAuth } from '../../context/AuthContext';
 import { loginLogo } from '../../theme/assets';
@@ -12,6 +12,7 @@ import { customerHomeStyles as S, customerHomeTokens as C } from '../../theme/cu
 import BranchSelector from '../../components/BranchSelector';
 import { useCustomerBranches } from '../../utils/useCustomerBranches';
 import CustomerInboxLink from './CustomerInboxLink';
+import { createAforoPoller } from '../../utils/aforoPolling';
 
 const AFORO = {
   available: {
@@ -48,32 +49,32 @@ export default function CustomerHomeScreen({ go, back, params }) {
   const aforo = aforoResult?.branchId === selectedBranchId ? aforoResult.data : null;
   const [loadingAforo, setLoadingAforo] = useState(false);
   const [aforoError, setAforoError] = useState('');
-  const aforoRequest = useRef(0);
-
-  const loadAforo = useCallback(async (branchId) => {
-    if (!accessToken || !branchId) return;
-    const request = ++aforoRequest.current;
-    setLoadingAforo(true);
-    setAforoError('');
-    try {
-      const data = await getCustomerHome(accessToken, branchId);
-      if (request === aforoRequest.current) setAforo({ branchId, data });
-    } catch (error) {
-      if (request === aforoRequest.current) setAforoError(error?.message || 'No se pudo consultar el aforo de la sucursal.');
-    } finally {
-      if (request === aforoRequest.current) setLoadingAforo(false);
-    }
-  }, [accessToken]);
+  const aforoController = useRef(null);
+  const loadAforo = useCallback(() => aforoController.current?.refresh(), []);
 
   useEffect(() => {
-    if (!selectedBranchId) return;
-    const requestScope = aforoRequest;
+    if (!accessToken || !selectedBranchId) return;
     let active = true;
-    Promise.resolve().then(() => {
-      if (active) loadAforo(selectedBranchId);
+    const poller = createAforoPoller({
+      load: () => getCustomerHome(accessToken, selectedBranchId),
+      onChange: state => {
+        setAforo({ branchId: selectedBranchId, data: state.data });
+        setLoadingAforo(state.loading);
+        setAforoError(state.error);
+      },
     });
-    return () => { active = false; requestScope.current++; };
-  }, [selectedBranchId, loadAforo]);
+    aforoController.current = poller;
+    Promise.resolve().then(() => {
+      if (active) poller.setActive(AppState.currentState == null || AppState.currentState === 'active');
+    });
+    const subscription = AppState.addEventListener('change', state => poller.setActive(state === 'active'));
+    return () => {
+      active = false;
+      aforoController.current = null;
+      subscription.remove();
+      poller.stop();
+    };
+  }, [selectedBranchId, accessToken]);
 
   const selectedBranch = branches.find((branch) => branch.id === selectedBranchId) || branches[0] || null;
   const activeStore = aforo ? { ...selectedBranch, ...aforo } : selectedBranch;
@@ -119,7 +120,7 @@ export default function CustomerHomeScreen({ go, back, params }) {
           </View>
           {aforoError ? <View style={S.notice}>
             <Text style={S.noticeText}>No pudimos consultar el aforo de esta tienda.</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Reintentar aforo" onPress={() => loadAforo(selectedBranchId)}
+            <Pressable accessibilityRole="button" accessibilityLabel="Reintentar aforo" onPress={loadAforo}
               style={({ pressed }) => [S.refresh, pressed && S.pressed]}><Text style={S.refreshText}>Reintentar</Text></Pressable>
           </View> : loadingAforo ? <View style={S.center}>
             <ActivityIndicator size="small" color={C.primary} />
@@ -141,7 +142,7 @@ export default function CustomerHomeScreen({ go, back, params }) {
                 : `Actualizado hace ${aforo.age_seconds} s`}
             </Text> : null}
             <Pressable accessibilityRole="button" accessibilityLabel="Actualizar aforo"
-              onPress={() => loadAforo(selectedBranchId)} style={({ pressed }) => [S.refresh, pressed && S.pressed]}>
+              onPress={loadAforo} style={({ pressed }) => [S.refresh, pressed && S.pressed]}>
               <Text style={S.refreshText}>Actualizar aforo</Text>
             </Pressable>
           </>}

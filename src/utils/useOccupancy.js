@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { getLatestOccupancy, getTelemetryBranches } from '../services/telemetryService';
+import { AFORO_POLL_MS } from './aforoPolling';
 
-const POLL_MS = 2000;
+const POLL_MS = AFORO_POLL_MS;
 
 export function useOccupancy(accessToken, userBranchId) {
   const [branches, setBranches] = useState([]);
