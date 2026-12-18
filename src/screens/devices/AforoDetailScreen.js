@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomNav } from '../../components/layout';
 import { AccountIcon } from '../../components/account';
@@ -15,8 +15,9 @@ import { deviceDetailStyles as A } from '../../theme/deviceDetail';
 import { deviceDate, deviceReading } from '../../utils/deviceDetail';
 import { useData, useDevices, deviceLabel, statusLabel } from './DeviceUI';
 import { DeviceField, DevicesAction, DevicesNotice, DevicesSection } from './DevicesUI';
+import { parseAforoCount } from '../../utils/aforoAdjustment';
 
-function Reading({ label, value, unit }) {
+function Reading({ label, value, unit, status, error }) {
   const reading = deviceReading(value, unit);
   return <View style={A.reading}>
     <Text style={S.detail}>{label}</Text>
@@ -25,6 +26,8 @@ function Reading({ label, value, unit }) {
       : <View accessible accessibilityLabel={`${label}: sin lectura`} style={A.missing}>
         <NoReading /><Text style={S.detail}>Sin lectura</Text>
       </View>}
+    {error ? <Text accessibilityLiveRegion="polite" style={S.detail}>{error}</Text>
+      : status === 'stale' ? <Text style={S.detail}>Lectura sin actualizar</Text> : null}
   </View>;
 }
 
@@ -38,14 +41,27 @@ function AforoDetail({ d, state, go }) {
   const [confirmed, setConfirmed] = useState(null);
   const [name, setName] = useState(state.data?.name || '');
   const [location, setLocation] = useState(state.data?.location || '');
-  const [busy, setBusy] = useState(false);
+  const [savingMetadata, setBusy] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  const [adjustmentText, setAdjustmentText] = useState('');
+  const [adjustmentError, setAdjustmentError] = useState('');
+  const [adjustmentNotice, setAdjustmentNotice] = useState('');
+  const adjustingRef = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const busy = savingMetadata || adjusting;
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
   const device = confirmed
     ? { ...state.data, name: confirmed.name, location: confirmed.location }
     : state.data;
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
+  const canAdjust = device?.type === 'occupancy' && (user?.is_superuser
+    || ['sudo', 'owner', 'manager', 'rh', 'gerencia'].includes(user?.role?.toLowerCase()));
   const battery = useBattery({ accessToken, branchId: d.branchId, deviceId: device?.id });
   const insets = useSafeInsets();
   const reading = device?.readings;
@@ -54,7 +70,7 @@ function AforoDetail({ d, state, go }) {
   const dirty = name.trim() !== (device?.name || '').trim() || location.trim() !== (device?.location || '').trim();
   const valid = !!name.trim() && !!location.trim();
   function leave(destination) {
-    if (saving.current) return;
+    if (saving.current || adjustingRef.current) return;
     const proceed = () => {
       if (destination === 'delete-device') d.selectDevice(device);
       go(destination);
@@ -66,7 +82,7 @@ function AforoDetail({ d, state, go }) {
     ]);
   }
   async function save() {
-    if (saving.current || !device?.id || !dirty || !valid) return;
+    if (saving.current || adjustingRef.current || !device?.id || !dirty || !valid) return;
     saving.current = true; setBusy(true); setError(''); setSaved(false);
     try {
       const result = await d.mutate('updateDevice', { deviceId: device.id, name: name.trim(), location: location.trim() });
@@ -78,6 +94,41 @@ function AforoDetail({ d, state, go }) {
     } catch {
       setError('No pudimos confirmar los cambios. Intenta de nuevo.');
     } finally { saving.current = false; setBusy(false); }
+  }
+  function confirmAdjustment() {
+    if (!canAdjust || saving.current || adjustingRef.current || !device?.id) return;
+    const occupancy = parseAforoCount(adjustmentText);
+    setAdjustmentNotice('');
+    if (occupancy === null) {
+      setAdjustmentError('Escribe una cantidad entera de 0 a 100.');
+      return;
+    }
+    setAdjustmentError('');
+    adjustingRef.current = true;
+    setAdjusting(true);
+    const finish = () => {
+      adjustingRef.current = false;
+      if (mounted.current) setAdjusting(false);
+    };
+    Alert.alert('¿Ajustar el aforo?', `Se establecerán ${occupancy} personas en este equipo. `
+      + 'Las entradas y salidas acumuladas se conservarán. Evita cruces mientras confirmas.', [
+      { text: 'Cancelar', style: 'cancel', onPress: finish },
+      { text: 'Confirmar ajuste', onPress: async () => {
+        if (!mounted.current) { finish(); return; }
+        try {
+          const result = await d.mutate('adjustOccupancy', { deviceId: device.id, occupancy });
+          if (result?.applied !== true || result.node_id !== device.id || result.occupancy !== occupancy)
+            throw new Error('unconfirmed');
+          if (mounted.current) {
+            setAdjustmentNotice(`El ESP32 confirmó el ajuste a ${occupancy} personas. Esperando la lectura actualizada.`);
+            state.refresh?.();
+          }
+        } catch {
+          if (mounted.current) setAdjustmentError(
+            'No pudimos confirmar el ajuste. Consulta las lecturas antes de repetir; no se mostrará un éxito sin respuesta del ESP32.');
+        } finally { finish(); }
+      } },
+    ], { cancelable: false });
   }
   return <View style={S.page}>
     <ScrollView style={S.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[S.content, { paddingBottom: 24 + insets.bottom }]}>
@@ -112,12 +163,29 @@ function AforoDetail({ d, state, go }) {
           <Text accessibilityRole="header" style={D.sectionTitle}>Últimas lecturas recibidas</Text>
           <Text style={S.detail}>Son las últimas guardadas; no indican por sí solas el estado actual.</Text>
           <View style={A.readings}>
-            <Reading label="Personas" value={reading?.occupancy} unit="personas" />
-            <Reading label="Temperatura" value={reading?.temperature} unit="°C" />
-            <Reading label="Humedad" value={reading?.humidity} unit="%" />
+            <Reading label="Personas" value={reading?.occupancy} unit="personas"
+              status={reading?.statuses?.occupancy} error={reading?.errors?.occupancy} />
+            <Reading label="Temperatura" value={reading?.temperature} unit="°C"
+              status={reading?.statuses?.temperature} error={reading?.errors?.temperature} />
+            <Reading label="Humedad" value={reading?.humidity} unit="%"
+              status={reading?.statuses?.humidity} error={reading?.errors?.humidity} />
           </View>
           <Text style={S.detail}>{measuredAt ? `Medición: ${measuredAt}` : 'Sin fecha de medición'}</Text>
+          {reading?.errors?.telemetry ? <DevicesNotice tone="error" title={reading.errors.telemetry} /> : null}
+          <DevicesAction secondary disabled={busy} onPress={state.refresh}>Actualizar lecturas</DevicesAction>
         </View>
+        {canAdjust ? <DevicesSection title="Ajustar aforo">
+          <View style={A.facts}>
+            <Text style={S.detail}>Indica cuántas personas hay realmente (0 a 100). No borra entradas, salidas ni la configuración del equipo.</Text>
+            <DeviceField label="Personas reales" value={adjustmentText} inputMode="numeric"
+              autoComplete="off" maxLength={3} editable={!busy}
+              onChangeText={value => { setAdjustmentText(value); setAdjustmentError(''); setAdjustmentNotice(''); }} />
+            {adjustmentError ? <DevicesNotice tone="error" title={adjustmentError} /> : null}
+            {adjustmentNotice ? <DevicesNotice title={adjustmentNotice} /> : null}
+            <DevicesAction disabled={busy} loading={adjusting} loadingLabel="Esperando confirmación…"
+              onPress={confirmAdjustment}>Ajustar aforo</DevicesAction>
+          </View>
+        </DevicesSection> : null}
         <DevicesSection title="Datos del equipo">
           <View style={A.facts}>
             <DeviceField label="Nombre" value={name} placeholder="Nombre del equipo" editable={!busy}

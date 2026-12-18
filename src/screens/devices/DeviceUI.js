@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { BottomNav, Info, Primary } from '../../components/layout';
 import { homeTokens as T } from '../../theme/home';
@@ -39,6 +39,7 @@ export function Copy({ children }) { return <Text style={U.copy}>{children}</Tex
 export function ErrorNotice({ message }) { return message ? <Info tone="error" title="No pudimos completar la acción">{message}</Info> : null; }
 export function Wait({ children }) { return <Info><ActivityIndicator color={T.primary} /><Copy>{children || 'Cargando…'}</Copy></Info>; }
 export function useData(operation, payload = {}, { poll = false } = {}) {
+  const pollController = useRef(null);
   const { request } = useDevices(); const [version, setVersion] = useState(0);
   const [state, setState] = useState({ loading: true, data: null, error: '' });
   const key = JSON.stringify(payload);
@@ -57,19 +58,21 @@ export function useData(operation, payload = {}, { poll = false } = {}) {
           data: state.data, loading: state.loading && !state.data, error: state.error,
         }),
       });
+      pollController.current = poller;
       let active = true;
       Promise.resolve().then(() => {
         if (active) poller.setActive(AppState.currentState == null || AppState.currentState === 'active');
       });
       const subscription = AppState.addEventListener('change', state => poller.setActive(state === 'active'));
-      return () => { active = false; subscription.remove(); poller.stop(); };
+      return () => { active = false; pollController.current = null; subscription.remove(); poller.stop(); };
     }
     let active = true;
     request(operation, JSON.parse(key)).then(data => { if (active) setState({ loading: false, data, error: '' }); })
       .catch(error => { if (active) setState({ loading: false, data: null, error: error.message || 'No se pudo cargar la información.' }); });
     return () => { active = false; };
   }, [operation, key, version, request, poll]);
-  return { ...state, reload: () => setVersion(v => v + 1) };
+  return { ...state, reload: () => setVersion(v => v + 1),
+    refresh: () => pollController.current?.refresh() };
 }
 export function LoadState({ state, children }) {
   if (state.loading) return <Wait />;

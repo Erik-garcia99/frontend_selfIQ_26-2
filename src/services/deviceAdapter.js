@@ -174,6 +174,21 @@ export const deviceAdapter = {
     }, 'No se pudo consultar el dispositivo.');
   },
 
+  async adjustOccupancy({ branchId, deviceId, occupancy, accessToken }) {
+    if (!Number.isInteger(occupancy) || occupancy < 0 || occupancy > 100) {
+      throw new ApiError('Escribe una cantidad entera de 0 a 100.', 422);
+    }
+    const result = await apiRequest(`${devicePath(branchId, deviceId)}/occupancy/adjust`, {
+      method: 'POST', accessToken, timeout: 40000, body: { occupancy },
+    });
+    if (result?.id !== deviceId || result.node_id !== deviceId
+      || result.applied !== true || result.occupancy !== occupancy
+      || typeof result.req_id !== 'string' || !result.req_id) {
+      throw new ApiError('El ESP32 no confirmó el ajuste. Consulta el aforo antes de repetir.', 502);
+    }
+    return result;
+  },
+
   async getDeviceHealth({ branchId, deviceId, accessToken }) {
     return apiRequest(`${devicePath(branchId, deviceId)}/health`, { accessToken });
   },

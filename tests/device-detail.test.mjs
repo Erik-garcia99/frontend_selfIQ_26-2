@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { deviceDate, deviceReading } from '../src/utils/deviceDetail.js';
+import { parseAforoCount } from '../src/utils/aforoAdjustment.js';
 
 const require = createRequire(import.meta.url);
 const expoRequire = createRequire(require.resolve('expo/package.json'));
@@ -27,7 +28,8 @@ function load(relative) {
   mod.filename = filename;
   mod.paths = Module._nodeModulePaths(dirname(filename));
   mod.require = id => {
-    if (id === 'react') return { ...React, useState: (...args) => hooks.useState(...args), useRef: (...args) => hooks.useRef(...args) };
+    if (id === 'react') return { ...React, useState: (...args) => hooks.useState(...args),
+      useRef: (...args) => hooks.useRef(...args), useEffect: (...args) => hooks.useEffect(...args) };
     if (id === 'react-native') return rn;
     if (id === './DeviceUI') return {
       useDevices: () => context,
@@ -45,12 +47,13 @@ function load(relative) {
     if (id.endsWith('/layout')) return { BottomNav: () => React.createElement('nav', null, 'Tienda') };
     if (id.endsWith('/account')) return { AccountIcon: () => null };
     if (id.endsWith('/BatteryState')) return { __esModule: true, default: () => null };
-    if (id.endsWith('/AuthContext')) return { useAuth: () => ({ accessToken: 'token' }) };
+    if (id.endsWith('/AuthContext')) return { useAuth: () => ({ accessToken: 'token', user: context.user }) };
     if (id.endsWith('/useBattery')) return { useBattery: () => ({ data: null, loading: false, error: '', refresh: () => {} }) };
     if (/\/(CloudOffIcon|NoReading)$/.test(id)) return { __esModule: true, default: () => null };
     if (id.startsWith('../../theme/')) return load(`theme/${id.split('/').at(-1)}`);
     if (id === './home') return load('theme/home');
     if (id.endsWith('/deviceDetail')) return { deviceDate, deviceReading };
+    if (id.endsWith('/aforoAdjustment')) return { parseAforoCount };
     return require(id);
   };
   const code = transformSync(readFileSync(filename, 'utf8'), {
@@ -76,6 +79,7 @@ function harness(next, options = {}) {
     ...options.context,
   };
   let values = [], cursor = 0;
+  const cleanups = [];
   hooks = {
     useState(initial) {
       const i = cursor++;
@@ -86,6 +90,13 @@ function harness(next, options = {}) {
       const i = cursor++;
       if (!(i in values)) values[i] = { current: initial };
       return values[i];
+    },
+    useEffect(callback, deps) {
+      const i = cursor++;
+      if (!(i in values)) {
+        values[i] = deps;
+        cleanups.push(callback());
+      }
     },
   };
   state = { loading: false, error: '', reload: () => destinations.push('reload'), ...next };
@@ -109,6 +120,7 @@ function harness(next, options = {}) {
   }
   return {
     element, find,
+    unmount: () => cleanups.forEach(cleanup => cleanup?.()),
     html: () => renderToStaticMarkup(element()),
     action: label => {
       const node = find(node => node.props.onPress && (node.props.children === label || node.props.accessibilityLabel === label));
@@ -239,6 +251,81 @@ test('aforo y ambiente: error o respuesta sin confirmar conserva el borrador sin
     assert.doesNotMatch(h.html(), /Cambios guardados|HTTP 500/);
     assert.equal(selected, null);
   }
+});
+
+test('aforo: valida cantidad real y pide confirmación sin enviar al escribir', async () => {
+  const h = harness({ data: { id: 'd1', type: 'occupancy', name: 'Radar', location: 'Puerta' } },
+    { context: { user: { role: 'manager' } } });
+  for (const value of ['', '-1', '1.5', '101', 'abc']) {
+    h.field('Personas reales').props.onChangeText(value);
+    h.action('Ajustar aforo').props.onPress();
+    assert.match(h.html(), /cantidad entera de 0 a 100/);
+    assert.equal(alerts.length, 0);
+  }
+  h.field('Personas reales').props.onChangeText('1');
+  h.action('Ajustar aforo').props.onPress();
+  assert.equal(alerts.length, 1);
+  assert.equal(mutations.length, 0);
+  assert.match(alerts[0][1], /entradas y salidas acumuladas se conservarán/);
+  alerts[0][2][0].onPress();
+  assert.equal(h.field('Personas reales').props.editable, true);
+});
+
+test('aforo: éxito solo tras respuesta del nodo; no cambia la lectura de forma optimista', async () => {
+  let resolve, refreshes = 0;
+  const pending = new Promise(done => { resolve = done; });
+  const h = harness({ data: { id: 'd1', type: 'occupancy', name: 'Radar', location: 'Puerta',
+    readings: { occupancy: 3 } }, refresh: () => { refreshes++; } }, {
+    context: { user: { role: 'owner' }, mutate: async (operation, payload) => {
+      mutations.push([operation, payload]); return pending;
+    } },
+  });
+  h.field('Personas reales').props.onChangeText('1');
+  const click = h.action('Ajustar aforo').props.onPress;
+  click(); click();
+  assert.equal(alerts.length, 1);
+  const applying = alerts[0][2][1].onPress();
+  assert.equal(mutations.length, 1);
+  assert.match(h.html(), /3 personas/);
+  assert.doesNotMatch(h.html(), /confirmó el ajuste/);
+  h.action('Volver a Equipos').props.onPress();
+  assert.equal(destinations.length, 0);
+  resolve({ applied: true, node_id: 'd1', occupancy: 1 });
+  await applying;
+  assert.match(h.html(), /confirmó el ajuste a 1 personas/);
+  assert.equal(refreshes, 1);
+  assert.match(h.html(), /3 personas/);
+  state.data = { ...state.data, readings: { occupancy: 1, temperature: 23, humidity: 40 } };
+  assert.match(h.html(), /1 personas/);
+});
+
+test('aforo: timeout no muestra éxito y desmontar ignora confirmaciones tardías', async () => {
+  const h = harness({ data: { id: 'd1', type: 'occupancy', name: 'Radar', location: 'Puerta' } },
+    { context: { user: { role: 'manager' }, mutate: async () => { throw new Error('timeout'); } } });
+  h.field('Personas reales').props.onChangeText('0');
+  h.action('Ajustar aforo').props.onPress();
+  await alerts[0][2][1].onPress();
+  assert.match(h.html(), /Consulta las lecturas antes de repetir/);
+  assert.doesNotMatch(h.html(), /confirmó el ajuste a/);
+  let resolve;
+  const second = harness({ data: { id: 'd1', type: 'occupancy', name: 'Radar', location: 'Puerta' } },
+    { context: { user: { role: 'manager' }, mutate: () => new Promise(done => { resolve = done; }) } });
+  second.field('Personas reales').props.onChangeText('1');
+  second.action('Ajustar aforo').props.onPress();
+  const task = alerts[0][2][1].onPress();
+  second.unmount();
+  resolve({ applied: true, node_id: 'd1', occupancy: 1 });
+  await task;
+  assert.doesNotMatch(second.html(), /confirmó el ajuste a/);
+});
+
+test('aforo: las nuevas lecturas llegan también después de editar metadatos', async () => {
+  const h = harness({ data: { id: 'd1', name: 'Entrada', location: 'Puerta', readings: { occupancy: 3 } } });
+  h.field('Nombre').props.onChangeText('Entrada norte');
+  await h.action('Guardar cambios').props.onPress();
+  state.data = { ...state.data, readings: { occupancy: 1, temperature: 24, humidity: 50 } };
+  assert.match(h.html(), /1 personas|24 °C|50 %/);
+  assert.equal(h.field('Nombre').props.value, 'Entrada norte');
 });
 
 test('aforo y ambiente: volver con cambios permite seguir editando o descartarlos', () => {
