@@ -1,6 +1,6 @@
 import { createRoiOccupancyPoller } from './roiOccupancy.js';
 
-export const AFORO_POLL_MS = 30000;
+export const AFORO_POLL_MS = 5000;
 
 // Reuse only the single-flight scheduler, not the shelf ROI presentation.
 export function createAforoPoller({ load, onChange, ...timers }) {

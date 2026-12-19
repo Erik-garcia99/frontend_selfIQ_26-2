@@ -14,14 +14,14 @@ function harness(load) {
   return { poller, timers, states };
 }
 
-test('aforo: primera consulta inmediata y siguientes cada 30 segundos', async () => {
+test('aforo: primera consulta inmediata y siguientes cada 5 segundos', async () => {
   let calls = 0;
   const h = harness(async () => ({ occupancy: ++calls }));
-  assert.equal(AFORO_POLL_MS, 30000);
+  assert.equal(AFORO_POLL_MS, 5000);
   h.poller.setActive(true); await flush();
   assert.equal(h.states.at(-1).data.occupancy, 1);
   const timer = [...h.timers.values()][0];
-  assert.equal(timer.ms, 30000);
+  assert.equal(timer.ms, 5000);
   timer.callback(); await flush();
   assert.equal(h.states.at(-1).data.occupancy, 2);
   h.poller.stop();

@@ -257,12 +257,12 @@ test('B3 error o consulta pendiente no se presenta como cero avisos', async () =
   }
 });
 
-test('aforo del cliente se refresca cada 30 s, pausa en segundo plano y limpia al salir', async () => {
+test('aforo del cliente se refresca cada 5 s, pausa en segundo plano y limpia al salir', async () => {
   const h = harness({ aforo: () => reading({ occupancy: h.aforoCalls.length }) });
   await h.loaded();
   assert.equal(h.aforoCalls.length, 1);
   const timer = [...h.timers.values()][0];
-  assert.equal(timer.ms, 30000);
+  assert.equal(timer.ms, 5000);
   h.timers.clear();
   timer.callback(); await flush();
   assert.equal(h.aforoCalls.length, 2);
