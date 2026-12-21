@@ -62,6 +62,29 @@ test('sin token renovado propaga el 401 y NO reintenta', async () => {
   }
 });
 
+test('el inicio de sesión muestra un error de conexión sin URL ni detalles técnicos', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new TypeError('Failed to fetch https://example.invalid/auth/login');
+  };
+  try {
+    await assert.rejects(
+      () => apiRequest('/auth/login', {
+        method: 'POST', body: { email: 'a@b.c', password: 'prueba' },
+      }),
+      (err) => {
+        assert.ok(err instanceof ApiError);
+        assert.equal(err.status, 0);
+        assert.equal(err.message, 'No se pudo conectar. Comprueba tu conexión a internet e inténtalo de nuevo en unos momentos.');
+        assert.doesNotMatch(err.message, /https?:|example\.invalid|backend|Failed to fetch|\/auth\/login/i);
+        return true;
+      }
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('las rutas de autenticación nunca se reintentan', async () => {
   const original = globalThis.fetch;
   let calls = 0;

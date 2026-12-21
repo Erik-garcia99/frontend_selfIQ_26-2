@@ -63,7 +63,7 @@ async function send(path, options, accessToken) {
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (error.name === 'AbortError') throw new ApiError('La solicitud tardó demasiado. Consulta el estado antes de repetir una operación.', 408);
-    throw new ApiError(`No se pudo conectar con el backend (${API_BASE_URL}). Comprueba tu conexión y que el servicio esté disponible.`, 0);
+    throw new ApiError('No se pudo conectar. Comprueba tu conexión a internet e inténtalo de nuevo en unos momentos.', 0);
   } finally {
     clearTimeout(timer);
   }
