@@ -113,6 +113,9 @@ function harness(options = {}) {
           React.createElement(reactNative.Text, null, label), React.createElement(reactNative.Text, null, detail)) };
       if (id.endsWith('/components/layout')) return { ClientBottomNav };
       if (id.endsWith('/context/AuthContext')) return { useAuth: () => ({ accessToken: 'token-1' }) };
+      if (id.endsWith('/services/branchSelectionService')) return {
+        branchSelection: { read: async () => null, remember: () => {} },
+      };
       if (id.endsWith('/services/customerService')) return service;
       if (id.endsWith('/theme/assets')) return { loginLogo: 'login_logo.png' };
       if (id.endsWith('/components/safeArea')) return { useSafeInsets: () => ({ bottom: 0 }) };

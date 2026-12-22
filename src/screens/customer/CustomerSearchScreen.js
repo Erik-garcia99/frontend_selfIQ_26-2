@@ -44,7 +44,8 @@ export async function loadSearchProducts(token, branchId, filters, isCurrent = (
 export default function CustomerSearchScreen({ go, back, params, favoritesOnly = false }) {
   const { accessToken } = useAuth();
   const insets = useSafeInsets();
-  const branchState = useCustomerBranches(accessToken, params?.branchId);
+  // Un enlace a un producto/estante conserva su destino, no es una pestaña genérica.
+  const branchState = useCustomerBranches(accessToken, params?.branchId, !!(params?.productId || params?.shelfId));
   const { branches, branchId, loadingBranches: branchLoading, branchError, reloadBranches } = branchState;
   const [filters, setFilters] = useState({
     query: params?.query || '', category: params?.category || '',

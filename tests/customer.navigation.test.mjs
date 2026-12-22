@@ -36,7 +36,7 @@ test('Ver ubicación conserva la sucursal y avisa si el estante no está colocad
   assert.ok(search.includes("go('map', { shelfId: product.shelf_id, branchId }"));
   assert.ok(search.includes('{ ...filters, query: draftQuery, branchId }'));
   const map = fs.readFileSync(new URL('../src/screens/customer/CustomerMapScreen.js', import.meta.url), 'utf8');
-  assert.ok(map.includes('useCustomerBranches(accessToken, params?.branchId)'));
+  assert.ok(map.includes('useCustomerBranches(accessToken, params?.branchId, !!params?.shelfId)'));
   const branches = fs.readFileSync(new URL('../src/utils/useCustomerBranches.js', import.meta.url), 'utf8');
   assert.ok(branches.includes('items.some(item => item.id === initialBranchId) ? initialBranchId'), 'La sucursal solicitada prevalece si está autorizada');
   assert.ok(map.includes("go('search', { shelfId: shelf.id, branchId: selectedBranchId })"));

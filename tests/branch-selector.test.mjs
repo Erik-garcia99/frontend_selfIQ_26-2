@@ -147,12 +147,12 @@ test('Inicio, Buscar y Mapa del cliente reutilizan selector y consultas comunes,
   for (const screen of ['CustomerHomeScreen', 'CustomerSearchScreen', 'CustomerMapScreen']) {
     const code = source(`screens/customer/${screen}.js`);
     assert.match(code, /<BranchSelector appearance="home"/);
-    assert.match(code, /useCustomerBranches\(accessToken, params\?\.branchId\)/);
+    assert.match(code, /useCustomerBranches\(accessToken, params\?\.branchId(?:\)|,)/);
     assert.doesNotMatch(code, /branches\.map|setSelectingBranch|setBranchSheet|getCustomerBranches/);
   }
 });
 
-function branchesHarness(service, initialBranchId = null) {
+function branchesHarness(service, initialBranchId = null, selection = { read: async () => null, remember: () => {} }) {
   const slots = [], effects = [], pending = [], calls = [];
   let cursor = 0, token = 'sesion-1';
   const hooks = {
@@ -170,6 +170,8 @@ function branchesHarness(service, initialBranchId = null) {
   };
   const { useCustomerBranches } = load('utils/useCustomerBranches.js', {
     react: hooks,
+    '../context/AuthContext': { useAuth: () => ({ user: { id: 'cliente', organization_id: 'org' } }) },
+    '../services/branchSelectionService': { branchSelection: selection },
     '../services/customerService': { getCustomerBranches: async (...args) => {
       calls.push(args); return service(...args);
     } },
@@ -205,6 +207,133 @@ test('sucursal inicial no autorizada se sustituye por una realmente consultada',
   t.after(h.unmount);
   assert.equal(h.render().branchId, null);
   assert.equal((await h.settle()).branchId, 'a');
+});
+
+test('elección del cliente persiste al cambiar pantalla, incluso con parámetros antiguos', async t => {
+  let saved = null;
+  const selection = { read: async () => saved, remember: (_user, id) => { saved = id; } };
+  const service = () => ({ items: [branch('a', 'Antigua'), branch('b', 'Nueva')], total_pages: 1 });
+  const home = branchesHarness(service, null, selection);
+  t.after(home.unmount);
+  assert.equal((await home.settle()).branchId, 'a');
+  assert.equal(home.render().selectBranch('b'), true);
+  const nextScreen = branchesHarness(service, 'a', selection);
+  t.after(nextScreen.unmount);
+  assert.equal((await nextScreen.settle()).branchId, 'b');
+});
+
+test('una elección guardada eliminada o sin acceso vuelve a la primera disponible', async t => {
+  const h = branchesHarness(() => ({ items: [branch('a', 'Antigua')], total_pages: 1 }), null,
+    { read: async () => 'sin-acceso', remember: () => {} });
+  t.after(h.unmount);
+  assert.equal((await h.settle()).branchId, 'a');
+});
+
+test('preferencia local separa cuentas y organizaciones y sobrevive a un reinicio', async () => {
+  const disk = new Map();
+  const storage = {
+    getItemAsync: async key => disk.get(key) || null,
+    setItemAsync: async (key, value) => { disk.set(key, value); },
+  };
+  const { createBranchSelectionStore } = load('services/branchSelectionService.js', { 'expo-secure-store': storage });
+  const user = { id: 'uno', organization_id: 'org' };
+  const first = createBranchSelectionStore(storage);
+  await first.remember(user, 'elegida');
+  const restarted = createBranchSelectionStore(storage);
+  assert.equal(await restarted.read(user), 'elegida');
+  assert.equal(await restarted.read({ ...user, id: 'dos' }), null);
+  assert.equal(await restarted.read({ ...user, organization_id: 'otra' }), null);
+  assert.equal(await restarted.read(null), null);
+});
+
+test('lecturas lentas y escrituras rápidas no deshacen la última elección', async () => {
+  const reading = deferred(), writing = deferred(), writes = [];
+  const storage = {
+    getItemAsync: () => reading.promise,
+    setItemAsync: async (_key, id) => { writes.push(id); if (id === 'b') await writing.promise; },
+  };
+  const { createBranchSelectionStore } = load('services/branchSelectionService.js', { 'expo-secure-store': storage });
+  const store = createBranchSelectionStore(storage), user = { id: 'uno', organization_id: 'org' };
+  const pendingRead = store.read(user);
+  const b = store.remember(user, 'b'), c = store.remember(user, 'c');
+  reading.resolve('antigua');
+  assert.equal(await pendingRead, 'c');
+  await flush();
+  assert.deepEqual(writes, ['b']);
+  writing.resolve();
+  await Promise.all([b, c]);
+  assert.deepEqual(writes, ['b', 'c']);
+});
+
+test('fallo del almacenamiento conserva la selección durante la ejecución', async () => {
+  const storage = {
+    getItemAsync: async () => { throw new Error('No disponible'); },
+    setItemAsync: async () => { throw new Error('No disponible'); },
+  };
+  const { createBranchSelectionStore } = load('services/branchSelectionService.js', { 'expo-secure-store': storage });
+  const store = createBranchSelectionStore(storage), user = { id: 'uno', organization_id: 'org' };
+  assert.equal(await store.read(user), null);
+  await store.remember(user, 'b');
+  assert.equal(await store.read(user), 'b');
+});
+
+function staffBranchesHarness(selection) {
+  const slots = [], effects = [], pending = [];
+  let cursor = 0;
+  const user = { id: 'personal', organization_id: 'org', branch_id: 'b' };
+  const hooks = {
+    ...React,
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = initial;
+      return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
+    },
+    useRef(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = { current: initial };
+      return slots[i];
+    },
+    useCallback(callback) { return callback; },
+    useEffect(callback, deps) {
+      const i = cursor++;
+      if (!effects[i] || deps.some((value, j) => value !== effects[i].deps[j])) pending.push(() => {
+        effects[i]?.cleanup?.(); effects[i] = { deps, cleanup: callback() };
+      });
+    },
+  };
+  const { DeviceProvider } = load('context/DeviceContext.js', {
+    react: hooks,
+    './AuthContext': { useAuth: () => ({ user, accessToken: 'token' }) },
+    '../services/telemetryService': { getTelemetryBranches: async () => [branch('a', 'Antigua'), branch('b', 'Nueva')] },
+    '../services/deviceService': { deviceRequest: async () => {} },
+    '../services/branchSelectionService': { branchSelection: selection },
+  });
+  const render = () => {
+    cursor = 0;
+    const state = DeviceProvider({ children: null }).props.value;
+    pending.splice(0).forEach(effect => effect());
+    return state;
+  };
+  return {
+    render,
+    async settle() { for (let i = 0; i < 3; i++) { render(); await flush(); } return render(); },
+    unmount() { effects.forEach(effect => effect?.cleanup?.()); },
+  };
+}
+
+test('personal usa la primera creada sin elección y recupera su selección al iniciar sesión otra vez', async t => {
+  let saved = null;
+  const selection = { read: async () => saved, remember: (_user, id) => { saved = id; } };
+  const first = staffBranchesHarness(selection);
+  t.after(first.unmount);
+  assert.equal((await first.settle()).branchId, 'a');
+  first.render().selectBranch('b');
+  assert.equal(first.render().branchId, 'b');
+  const loginAgain = staffBranchesHarness(selection);
+  t.after(loginAgain.unmount);
+  assert.equal((await loginAgain.settle()).branchId, 'b');
+  loginAgain.render().selectBranch('sin-acceso');
+  assert.equal(saved, 'b');
 });
 
 test('fallo y reintento cliente distinguen error de vacío y conservan la selección válida', async t => {

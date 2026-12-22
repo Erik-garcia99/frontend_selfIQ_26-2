@@ -12,7 +12,7 @@ import { customerMapStyles as S } from '../../theme/customerMap';
 export default function CustomerMapScreen({ go, back, params }) {
   const { accessToken } = useAuth();
 
-  const branchState = useCustomerBranches(accessToken, params?.branchId);
+  const branchState = useCustomerBranches(accessToken, params?.branchId, !!params?.shelfId);
   const { branches, branchId: selectedBranchId, loadingBranches, branchError, reloadBranches } = branchState;
 
   const [shelves, setShelves] = useState([]);

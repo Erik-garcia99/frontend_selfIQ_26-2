@@ -2,24 +2,30 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useAuth } from './AuthContext';
 import { deviceRequest } from '../services/deviceService';
 import { getTelemetryBranches } from '../services/telemetryService';
+import { branchSelection } from '../services/branchSelectionService';
 const Context = createContext(null);
 export function DeviceProvider({ children }) {
   const { user, accessToken } = useAuth();
   const [branches, setBranches] = useState([]);
-  const [branchId, setBranchId] = useState(user?.branch_id || '');
+  const [branchId, setBranchId] = useState('');
+  const userId = user?.id, organizationId = user?.organization_id;
   const [branchError, setBranchError] = useState('');
   const [loadingBranches, setLoadingBranches] = useState(true);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    getTelemetryBranches(accessToken).then(rows => {
+    Promise.all([
+      getTelemetryBranches(accessToken),
+      branchSelection.read({ id: userId, organization_id: organizationId }),
+    ]).then(([rows, rememberedId]) => {
       if (!active) return;
       setBranches(rows);
-      setBranchId(previous => rows.some(row => row.id === previous) ? previous : rows[0]?.id || '');
+      setBranchId(previous => rows.some(row => row.id === previous) ? previous
+        : rows.some(row => row.id === rememberedId) ? rememberedId : rows[0]?.id || '');
     }).catch(error => { if (active) setBranchError(error.message); })
       .finally(() => { if (active) setLoadingBranches(false); });
     return () => { active = false; };
-  }, [accessToken, attempt]);
+  }, [accessToken, attempt, userId, organizationId]);
   const reloadBranches = () => { setBranchError(''); setLoadingBranches(true); setAttempt(v => v + 1); };
   const [gateway, setGateway] = useState(null);
   const [device, setDevice] = useState(null);
@@ -38,7 +44,8 @@ export function DeviceProvider({ children }) {
   };
   const selectDevice = (value) => { setDevice(value); setZone(null); setDraft({ name: value?.name || '', location: value?.location || '' }); setResult(null); };
   const selectBranch = (id) => {
-    if (mutation.current || !branches.some(branch => branch.id === id)) return;
+    if (loadingBranches || branchError || mutation.current || !branches.some(branch => branch.id === id)) return;
+    void branchSelection.remember(user, id);
     setBranchId(id); setGateway(null); selectDevice(null); setDiscovery(null); setFailure('');
   };
   return <Context.Provider value={{ branchId, branches, selectBranch, loadingBranches, branchError, reloadBranches, gateway, setGateway, device, selectDevice,

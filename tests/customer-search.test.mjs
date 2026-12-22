@@ -108,6 +108,9 @@ function harness(options = {}) {
       if (id === 'react-native') return native;
       if (id === 'react-native-svg') return { __esModule: true, default: () => null, Path: () => null };
       if (id.endsWith('/context/AuthContext')) return { useAuth: () => ({ accessToken: 'token' }) };
+      if (id.endsWith('/services/branchSelectionService')) return {
+        branchSelection: { read: async () => options.rememberedBranchId || null, remember: () => {} },
+      };
       if (id.endsWith('/services/customerService')) return service;
       if (id.endsWith('/services/favoriteService')) return favoriteService;
       if (id.endsWith('/services/guideService')) {
@@ -446,9 +449,10 @@ test('Volver desde mapa restaura realmente sucursal, búsqueda, categoría y pá
 });
 
 test('B3 aviso abre el producto exacto de su sucursal y permite salir del filtro', async t => {
-  const h = harness({ params: { branchId: 'b-2', productId: 'p-1' } });
+  const h = harness({ rememberedBranchId: 'b-1', params: { branchId: 'b-2', productId: 'p-1' } });
   t.after(h.cleanup); await h.settle();
   assert.equal(h.calls.filter(c => c[0] === 'products').at(-1)[2].productId, 'p-1');
+  assert.equal(h.calls.filter(c => c[0] === 'products').at(-1)[1], 'b-2');
   assert.match(h.html(), /Producto del aviso/);
   h.action('Ver todo el catálogo').onPress(); await h.settle();
   assert.equal(h.calls.filter(c => c[0] === 'products').at(-1)[2].productId, undefined);
